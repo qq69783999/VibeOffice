@@ -11,8 +11,8 @@
   const nid = (p) => (p || 'd') + ++uid;
 
   /* ================= shared controls ================= */
-  const UNIT_LABEL = { in: '"', cm: ' cm', mm: ' mm', pt: ' pt', pi: ' pi' };
-  const UNIT_PT = { in: 72, cm: 28.3465, mm: 2.83465, pt: 1, pi: 12 };
+  const UNIT_LABEL = L.table({ in: '"', cm: ' cm', mm: ' mm', pt: ' pt', pi: ' pi' });
+  const UNIT_PT = L.table({ in: 72, cm: 28.3465, mm: 2.83465, pt: 1, pi: 12 });
   /** length spinner showing the user's unit, value in points */
   G.len = function (pt, o) {
     o = o || {};
@@ -47,74 +47,19 @@
     return s;
   };
   /** colour picker button. value: 'auto' | 'RRGGBB' | null(no colour) */
+  /** a colour button (common ui.colorButton): values 'auto', null (none) or 'RRGGBB' without '#', as Quire keeps them */
   G.color = function (value, o) {
     o = o || {};
-    let val = value;
-    const sw = h('span', { class: 'cpk-sw' });
-    const lbl = h('span', { class: 'cpk-l' });
-    const btn = h('button', { type: 'button', class: 'cpk', id: o.id || nid('col') }, sw, lbl, h('span', { class: 'dd-arrow' }));
-    const show = () => { sw.style.background = val && val !== 'auto' ? '#' + val : o.autoColor || (val === 'auto' ? '#000' : 'transparent'); lbl.textContent = val === 'auto' ? L.t(o.autoText || 'Automatic') : !val ? L.t(o.noneText || 'No Color') : L.t(ui.colorName('#' + val)); };
-    show();
-    btn.addEventListener('click', () => ui.colorMenu(btn, { mode: o.mode || 'font', automatic: o.automatic !== false }, (v) => {
-      if (v && v.auto) val = 'auto';
-      else if (v && v.none) val = null;
-      else if (typeof v === 'string') val = v.replace('#', '').toUpperCase();
-      show();
-      if (o.onChange) o.onChange(val);
-    }));
-    btn.get = () => val;
-    btn.set = (v) => { val = v; show(); };
+    const toUI = (v) => (v && v !== 'auto' ? '#' + v : v);
+    const fromUI = (v) => (v && v !== 'auto' ? String(v).replace('#', '').toUpperCase() : v);
+    const btn = ui.colorButton(toUI(value), Object.assign({}, o, { id: o.id || nid('col'), onChange: o.onChange ? (v) => o.onChange(fromUI(v)) : null }));
+    const get = btn.get, set = btn.set;
+    btn.get = () => fromUI(get());
+    btn.set = (v) => set(toUI(v));
     return btn;
   };
-  /** list box with optional text input on top (Word's font/size/style pickers); items: values or { value, label }.
-   *  Labels are shown in the UI's language; o.translate === 'no': the items are data (fonts, sizes, names), shown as
-   *  they are. Items are matched by value, never by the text shown. */
-  G.listBox = function (items, value, o) {
-    o = o || {};
-    const box = h('div', { class: 'listbox', style: o.height ? `height:${o.height}px` : '', translate: o.translate || null });
-    const val = (it) => (typeof it === 'object' ? it.value : it);
-    const shown = (it) => { const s = typeof it === 'object' ? it.label : String(it); return o.translate === 'no' ? s : L.t(s); };
-    let list = items.slice();
-    const label = (v) => { const it = list.find((x) => String(val(x)) === String(v)); return it ? shown(it) : v == null ? '' : String(v); };
-    const inp = o.input ? h('input', { type: 'text', class: 'listbox-in', id: o.id || nid('lb'), value: label(value), autocomplete: 'off', translate: o.translate || null }) : null;
-    let cur = value;
-    const render = () => {
-      L.clear(box);
-      for (const it of list) {
-        const v = val(it);
-        const el = h('div', { class: 'li' + (String(v) === String(cur) ? ' on' : '') });
-        el.textContent = shown(it);
-        el._v = v;
-        if (typeof it === 'object' && it.style) el.style.cssText += it.style;
-        if (typeof it === 'object' && it.group) { el.className = 'li-group'; box.appendChild(el); continue; }
-        el.addEventListener('click', () => { pick(v); });
-        el.addEventListener('dblclick', () => { pick(v); if (o.onDbl) o.onDbl(v); });
-        box.appendChild(el);
-      }
-      const on = box.querySelector('.li.on');
-      if (on) setTimeout(() => on.scrollIntoView({ block: 'nearest' }), 0);
-    };
-    const mark = (v) => { for (const el of box.querySelectorAll('.li')) el.classList.toggle('on', v !== undefined && String(el._v) === String(v)); };
-    const pick = (v, fromInput) => { cur = v; if (inp && !fromInput) inp.value = label(v); mark(v); if (o.onChange) o.onChange(v); };
-    if (inp) inp.addEventListener('input', () => {
-      const v = inp.value, lc = v.toLowerCase();
-      const hit = list.find((x) => shown(x).toLowerCase().startsWith(lc));
-      /* a label typed in the UI's language stands for its value */
-      const exact = list.find((x) => shown(x).toLowerCase() === lc);
-      cur = exact && shown(exact) !== String(val(exact)) ? val(exact) : v;
-      mark(hit ? val(hit) : undefined);
-      const on = box.querySelector('.li.on');
-      if (on) on.scrollIntoView({ block: 'nearest' });
-      if (o.onChange) o.onChange(cur);
-    });
-    render();
-    const wrap = h('div', { class: 'col', style: 'gap:2px' }, inp, box);
-    wrap.get = () => (inp ? (cur != null && label(cur) === inp.value ? String(cur) : inp.value) : cur);
-    wrap.set = (v) => { cur = v; if (inp) inp.value = label(v); render(); };
-    wrap.setItems = (it) => { list = it; render(); };
-    wrap.input = inp;
-    return wrap;
-  };
+  /** list box (common ui.listBox), with an optional text box on top (Word's font/size/style pickers) */
+  G.listBox = (items, value, o) => ui.listBox(items, value, o);
   /** text that is data (a sample, a name, the document's own text): shown as it is, never translated */
   const raw = (tag, attrs, text) => { const el = h(tag, Object.assign({ translate: 'no' }, attrs)); el.textContent = text; return el; };
   G.raw = raw;
@@ -132,8 +77,9 @@
   };
   const FONTS = () => Array.from(new Set(L.FONT_LIST.concat(Object.values(doc().styles).map((s) => s.rPr && s.rPr.font).filter(Boolean), [doc().defaults.rPr.font]))).sort((a, b) => a.localeCompare(b));
   G.FONTS = FONTS;
-  /** mixed values across the selection (undefined when mixed) */
-  const uni = (k) => E.uniformRun(k);
+  /** a run property over the selection, MIXED when it varies */
+  const MIXED = {};
+  const uni = (k) => E.uniformRun(k, MIXED);
   /** apply props and remember the dialog choices */
   function preview(el, r) {
     el.style.cssText = R.runCSS(Object.assign({}, r, { sz: Math.min(r.sz || 12, 30) }), 1) + ';white-space:nowrap;overflow:hidden';
@@ -148,12 +94,14 @@
   G.font = function (opts) {
     opts = opts || {};
     const base = opts.target ? Object.assign({}, opts.base || {}, opts.target) : E.curRun();
-    const val = (k) => (opts.target ? base[k] : uni(k));
+    /* the properties that vary over the selection: blank or indeterminate in the dialog, untouched unless changed */
+    const mixed = new Set();
+    const val = (k) => { if (opts.target) return base[k]; const v = uni(k); if (v !== MIXED) return v; mixed.add(k); return undefined; };
     const st = { font: val('font'), sz: val('sz'), b: val('b'), i: val('i'), u: val('u'), uColor: val('uColor'), color: val('color'), strike: val('strike'), dstrike: val('dstrike'), vert: val('vert'), shadow: val('shadow'), outline: val('outline'), emboss: val('emboss'), imprint: val('imprint'), smallCaps: val('smallCaps'), caps: val('caps'), hidden: val('hidden'), w: val('w'), spacing: val('spacing'), position: val('position'), kern: val('kern'), effect: val('effect') };
     const changed = new Set();
     const set = (k, v) => { st[k] = v; changed.add(k); upd(); };
     const fontLB = G.listBox(FONTS(), st.font || '', { input: true, height: 110, id: 'fd-font', translate: 'no', onChange: (v) => set('font', v) });
-    const styleName = () => (st.b && st.i ? 'Bold Italic' : st.b ? 'Bold' : st.i ? 'Italic' : st.b === undefined || st.i === undefined ? '' : 'Regular');
+    const styleName = () => (st.b && st.i ? 'Bold Italic' : st.b ? 'Bold' : st.i ? 'Italic' : (opts.target ? st.b === undefined || st.i === undefined : mixed.has('b') || mixed.has('i')) ? '' : 'Regular');
     const styleLB = G.listBox([L.N('Regular'), L.N('Italic'), L.N('Bold'), L.N('Bold Italic')], styleName(), { input: true, height: 110, id: 'fd-style', onChange: (v) => { const s = String(v).toLowerCase(); st.b = /bold/.test(s); st.i = /italic/.test(s); changed.add('b'); changed.add('i'); upd(); } });
     const sizeLB = G.listBox(L.SIZE_LIST.map(String), st.sz != null ? String(L.round(st.sz, 1)) : '', { input: true, height: 110, id: 'fd-size', translate: 'no', onChange: (v) => { const n = parseFloat(v); if (n > 0) set('sz', L.clamp(Math.round(n * 2) / 2, 1, 1638)); } });
     const color = G.color(st.color == null ? 'auto' : st.color, { id: 'fd-color', onChange: (v) => set('color', v === 'auto' ? undefined : v) });
@@ -169,7 +117,7 @@
         else { st[k] = v || (opts.target ? undefined : false); changed.add(k); if (v && k === 'strike') { st.dstrike = undefined; fxEls.dstrike.input.checked = false; changed.add('dstrike'); } if (v && k === 'dstrike') { st.strike = undefined; fxEls.strike.input.checked = false; changed.add('strike'); } if (v && k === 'caps') { st.smallCaps = undefined; fxEls.smallCaps.input.checked = false; changed.add('smallCaps'); } if (v && k === 'smallCaps') { st.caps = undefined; fxEls.caps.input.checked = false; changed.add('caps'); } if (v && k === 'emboss') { st.imprint = undefined; fxEls.imprint.input.checked = false; changed.add('imprint'); } if (v && k === 'imprint') { st.emboss = undefined; fxEls.emboss.input.checked = false; changed.add('emboss'); } }
         upd();
       });
-      if (k !== 'sup' && k !== 'sub' && st[k] === undefined && !opts.target && E.uniformRun(k) === undefined && !E.collapsed()) c.input.indeterminate = true;
+      if (k === 'sup' || k === 'sub' ? mixed.has('vert') : mixed.has(k)) c.input.indeterminate = true;
       fxEls[k] = c;
       fxBox.appendChild(c);
     }
@@ -200,7 +148,7 @@
     const anim = ui.select([['', '(none)'], ['blinkBackground', 'Blinking Background'], ['lights', 'Las Vegas Lights'], ['antsBlack', 'Marching Black Ants'], ['antsRed', 'Marching Red Ants'], ['shimmer', 'Shimmer'], ['sparkle', 'Sparkle Text']], st.effect || '', (v) => set('effect', v || undefined), { id: 'fd-anim', size: 7, style: 'width:100%' });
     const tabs = ui.tabs([
       { label: 'Fo&nt', body: h('div', null, G.row(h('div', { class: 'col', style: 'flex:2;min-width:150px' }, h('label', { for: 'fd-font', html: ui.ampHTML('&Font:') }), fontLB), h('div', { class: 'col', style: 'flex:1.2;min-width:100px' }, h('label', { for: 'fd-style', html: ui.ampHTML('Font st&yle:') }), styleLB), h('div', { class: 'col', style: 'flex:0.7;min-width:60px' }, h('label', { for: 'fd-size', html: ui.ampHTML('&Size:') }), sizeLB)),
-        G.row(G.f('Font &color:', color), G.f('&Underline style:', ul), G.f('Underline color:', ulColor)), ui.group('Effects', fxBox)) },
+        G.row(G.f('Font &color:', color), G.f('&Underline style:', ul), G.f('Underline co&lor:', ulColor)), ui.group('Effects', fxBox)) },
       { label: 'Cha&racter Spacing', body: h('div', { class: 'col' }, G.f('S&cale:', scale, 'wide'), G.row(G.f('&Spacing:', spKind, 'wide'), G.f('&By:', spBy, 'narrow')), G.row(G.f('&Position:', posKind, 'wide'), G.f('B&y:', posBy, 'narrow')), G.row(kern, G.f('Poi&nts and above', kernAt))) },
       { label: 'Te&xt Effects', body: h('div', { class: 'col' }, h('label', { for: 'fd-anim', text: 'Animations:' }), anim, h('div', { class: 'tp-note', text: 'Animated text effects are kept in the file; they display as plain text, as in later versions of Word.' })) },
     ], opts.tab || 0);
@@ -268,7 +216,7 @@
       const k = 0.35;
       const sh = (len, dark, extra) => { const el = h(dark ? 'b' : 'i', { style: `width:${len}%;${extra || ''}` }); return el; };
       for (let i = 0; i < 3; i++) pv.appendChild(sh(100 - (i === 2 ? 30 : 0)));
-      const box = h('div', { style: `display:flex;flex-direction:column;align-items:${{ center: 'center', right: 'flex-end' }[st.jc] || 'stretch'};margin:${Math.max(2, st.b * k)}px ${Math.max(0, st.r * k)}px ${Math.max(2, st.a * k)}px ${Math.max(0, st.l * k)}px;gap:${st.rule === 'auto' ? Math.max(1, (st.line - 1) * 5 + 2) : 2}px` });
+      const box = h('div', { style: `display:flex;flex-direction:column;align-items:${{ __proto__: null, center: 'center', right: 'flex-end' }[st.jc] || 'stretch'};margin:${Math.max(2, st.b * k)}px ${Math.max(0, st.r * k)}px ${Math.max(2, st.a * k)}px ${Math.max(0, st.l * k)}px;gap:${st.rule === 'auto' ? Math.max(1, (st.line - 1) * 5 + 2) : 2}px` });
       for (let i = 0; i < 5; i++) box.appendChild(sh(i === 4 ? 55 : 100, true, i === 0 ? `margin-left:${st.fl * k}px;width:calc(${st.jc === 'both' ? '100%' : '92%'} - ${Math.max(0, st.fl * k)}px)` : ''));
       pv.appendChild(box);
       for (let i = 0; i < 3; i++) pv.appendChild(sh(100));
@@ -360,9 +308,9 @@
     const text = h('div', { class: 'bd-text' }, h('i'), h('i'), h('i'), h('i'), h('i'));
     pvBox.append(inner, text);
     const sideBtn = {};
-    const pos = { top: 'left:2px;top:30px', bottom: 'left:2px;bottom:30px', left: 'left:30px;bottom:2px', right: 'right:30px;bottom:2px', between: 'left:2px;top:64px', insideH: 'left:2px;top:64px', insideV: 'left:64px;bottom:2px' };
-    const ico = { top: 'bordersTop', bottom: 'bordersBottom', left: 'bordersLeft', right: 'bordersRight', between: 'bordersInH', insideH: 'bordersInH', insideV: 'bordersInV' };
-    const tip = { top: L.N('Top Border'), bottom: L.N('Bottom Border'), left: L.N('Left Border'), right: L.N('Right Border'), between: L.N('Inside Horizontal Border'), insideH: L.N('Inside Horizontal Border'), insideV: L.N('Inside Vertical Border') };
+    const pos = L.table({ top: 'left:2px;top:30px', bottom: 'left:2px;bottom:30px', left: 'left:30px;bottom:2px', right: 'right:30px;bottom:2px', between: 'left:2px;top:64px', insideH: 'left:2px;top:64px', insideV: 'left:64px;bottom:2px' });
+    const ico = L.table({ top: 'bordersTop', bottom: 'bordersBottom', left: 'bordersLeft', right: 'bordersRight', between: 'bordersInH', insideH: 'bordersInH', insideV: 'bordersInV' });
+    const tip = L.table({ top: L.N('Top Border'), bottom: L.N('Bottom Border'), left: L.N('Left Border'), right: L.N('Right Border'), between: L.N('Inside Horizontal Border'), insideH: L.N('Inside Horizontal Border'), insideV: L.N('Inside Vertical Border') });
     for (const s of sides) {
       const b = h('button', { type: 'button', class: 'bd-btn', style: pos[s], 'aria-label': tip[s], 'data-tip': tip[s], html: L.icons.get(ico[s]) });
       b.addEventListener('click', () => { if (bd[s]) delete bd[s]; else bd[s] = Object.assign({}, pen, { space: s === 'left' || s === 'right' ? 4 : 1 }); setting.set('custom'); draw(); });
@@ -623,7 +571,7 @@
     const s = A().curSect();
     const sect = s.sect;
     const cols = Object.assign({ n: 1, space: 36, eq: true, w: [], sep: false }, sect.cols || {});
-    const bodyW = sect.pgW - sect.ml - sect.mr - (sect.gutter || 0);
+    const bodyW = D.textWidth(doc(), sect);
     const n = G.num(cols.n, { min: 1, max: 13, id: 'cd-n', onChange: () => { cols.n = n.get(); build(); } });
     const eq = ui.check('&Equal column width', cols.eq !== false, (v) => { cols.eq = v; build(); });
     const sep = ui.check('Line &between', !!cols.sep, (v) => { cols.sep = v; drawPv(); });
@@ -699,14 +647,14 @@
 
   /* ================= Page Setup ================= */
   /* the names of the paper sizes (D.PAPER) as the Paper size box shows them */
-  const PAPER_NAMES = { Letter: L.N('Letter'), Legal: L.N('Legal'), Executive: L.N('Executive'), 'B5 (JIS)': L.N('B5 (JIS)'), Tabloid: L.N('Tabloid'), Statement: L.N('Statement'), 'Envelope #10': L.N('Envelope #10'), 'Envelope DL': L.N('Envelope DL'), 'Envelope C5': L.N('Envelope C5'), 'Envelope Monarch': L.N('Envelope Monarch') };
+  const PAPER_NAMES = L.table({ Letter: L.N('Letter'), Legal: L.N('Legal'), Executive: L.N('Executive'), 'B5 (JIS)': L.N('B5 (JIS)'), Tabloid: L.N('Tabloid'), Statement: L.N('Statement'), 'Envelope #10': L.N('Envelope #10'), 'Envelope DL': L.N('Envelope DL'), 'Envelope C5': L.N('Envelope C5'), 'Envelope Monarch': L.N('Envelope Monarch') });
   G.pageSetup = function (tab) {
     const d = doc();
     const s = A().curSect();
     const sect = L.clone(s.sect);
     const mt = G.len(sect.mt, { id: 'ps-t', min: -1584 }), mb = G.len(sect.mb, { id: 'ps-b', min: -1584 }), ml = G.len(sect.ml, { id: 'ps-l', min: 0 }), mr = G.len(sect.mr, { id: 'ps-r', min: 0 });
     const gutter = G.len(sect.gutter || 0, { id: 'ps-g', min: 0 });
-    const gutPos = ui.select([['left', 'Left'], ['top', 'Top']], d.settings.gutterAtTop ? 'top' : 'left', null, { id: 'ps-gp' });
+    const gutPos = ui.select([['left', 'Left'], ['top', 'Top']], d.settings.gutterTop ? 'top' : 'left', null, { id: 'ps-gp' });
     let orient = sect.orient || (sect.pgW > sect.pgH ? 'landscape' : 'portrait');
     const orBtns = h('div', { class: 'preset-grid' });
     const orB = (k, l) => { const b = h('button', { type: 'button', class: orient === k ? 'on' : '' }, h('div', { class: 'ps-page', style: k === 'landscape' ? 'width:60px;height:46px' : 'width:46px;height:60px' }), h('span', { html: l })); b.addEventListener('click', () => { if (orient !== k) { orient = k; const w = pw.get(), hh = ph.get(); pw.set(Math.min(w, hh) === w && k === 'landscape' ? hh : w); ph.set(Math.min(w, hh) === w && k === 'landscape' ? w : hh); if (k === 'portrait' && w > hh) { pw.set(hh); ph.set(w); } } L.$$('button', orBtns).forEach((x) => x.classList.toggle('on', x === b)); drawPv(); }); return b; };
@@ -770,7 +718,7 @@
         d.settings.evenOdd = evenOdd.input.checked;
         d.settings.mirror = multi.value === 'mirror' || multi.value === 'bookFold';
         d.settings.bookFold = multi.value === 'bookFold' || undefined;
-        d.settings.gutterAtTop = gutPos.value === 'top' || undefined;
+        d.settings.gutterTop = gutPos.value === 'top' || undefined;
         const assign = (hd) => { D.touchKey(hd, 'sect'); const sc = hd === d ? d.sect : hd.sect; Object.assign(sc, v); };
         if (applyTo.value === 'all') for (const sc of D.sections(d)) assign(sc.endPara || d);
         else if (applyTo.value === 'forward') {
@@ -887,27 +835,38 @@
   /* ================= Theme ================= */
   const THEMES = [
     [L.N('(No Theme)'), null],
-    [L.N('Blends'), { body: 'Trebuchet MS', head: 'Trebuchet MS', hc: '003366', bg: 'EAF1DD' }], [L.N('Blueprint'), { body: 'Verdana', head: 'Verdana', hc: '1F497D', bg: 'DBE5F1' }], [L.N('Capsules'), { body: 'Arial', head: 'Arial Black', hc: '993300', bg: 'FFF8E1' }],
-    [L.N('Compass'), { body: 'Book Antiqua', head: 'Book Antiqua', hc: '663300', bg: 'F5F0E1' }], [L.N('Edge'), { body: 'Tahoma', head: 'Tahoma', hc: '333399', bg: null }], [L.N('Expedition'), { body: 'Book Antiqua', head: 'Book Antiqua', hc: '4F6228', bg: 'F2F2E6' }],
-    [L.N('Industrial'), { body: 'Verdana', head: 'Arial Black', hc: '595959', bg: 'F2F2F2' }], [L.N('Journal'), { body: 'Georgia', head: 'Georgia', hc: '7F0000', bg: 'FDFAF2' }], [L.N('Network'), { body: 'Verdana', head: 'Verdana', hc: '00557F', bg: null }],
-    [L.N('Rice Paper'), { body: 'Garamond', head: 'Garamond', hc: '5C4033', bg: 'FBF6E9' }], [L.N('Sumi Painting'), { body: 'Palatino Linotype', head: 'Palatino Linotype', hc: '262626', bg: 'FAFAF5' }], [L.N('Willow'), { body: 'Georgia', head: 'Trebuchet MS', hc: '336600', bg: 'F3F8EC' }],
+    [L.N('Blends'), { hc: '003366', bg: 'EAF1DD' }], [L.N('Blueprint'), { hc: '1F497D', bg: 'DBE5F1' }], [L.N('Capsules'), { hc: '993300', bg: 'FFF8E1' }],
+    [L.N('Compass'), { hc: '663300', bg: 'F5F0E1' }], [L.N('Edge'), { hc: '333399', bg: null }], [L.N('Expedition'), { hc: '4F6228', bg: 'F2F2E6' }],
+    [L.N('Industrial'), { hc: '595959', bg: 'F2F2F2' }], [L.N('Journal'), { hc: '7F0000', bg: 'FDFAF2' }], [L.N('Network'), { hc: '00557F', bg: null }],
+    [L.N('Rice Paper'), { hc: '5C4033', bg: 'FBF6E9' }], [L.N('Sumi Painting'), { hc: '262626', bg: 'FAFAF5' }], [L.N('Willow'), { hc: '336600', bg: 'F3F8EC' }],
   ];
   G.theme = function () {
     let pick = null;
+    const d = doc();
+    const font = id => {
+      const r = D.styleProps(d, d.styles[id]?.sameAs || id).rPr;
+      return L.fontStack(r.font, r.fontEA);
+    };
     const pv = h('div', { class: 'preview-box', style: 'width:260px;height:180px;flex-direction:column;align-items:flex-start;justify-content:flex-start;padding:12px;gap:6px' });
-    const draw = (t) => { L.clear(pv); pv.style.background = t && t.bg ? '#' + t.bg : '#fff'; pv.append(h('div', { text: 'Heading 1 style', style: `font:bold 18px ${L.fontStack(t ? t.head : 'Arial')};color:#${t ? t.hc : '000'}` }), h('div', { text: 'Heading 2 style', style: `font:bold 14px ${L.fontStack(t ? t.head : 'Arial')};color:#${t ? t.hc : '000'}` }), h('div', { text: 'Regular Text Sample — the quick brown fox jumps over the lazy dog.', style: `font:12px ${L.fontStack(t ? t.body : 'Times New Roman')}` }), h('div', { style: 'font-size:12px' }, h('u', { style: 'color:#00f', text: 'Hyperlink' }))); };
+    const draw = t => {
+      L.clear(pv);
+      pv.style.background = t && t.bg ? '#' + t.bg : '#fff';
+      pv.append(h('div', { text: 'Heading 1 style', style: `font:bold 18px ${font('Heading1')};color:#${t ? t.hc : '000'}` }),
+        h('div', { text: 'Heading 2 style', style: `font:bold 14px ${font('Heading2')};color:#${t ? t.hc : '000'}` }),
+        h('div', { text: 'Regular Text Sample — the quick brown fox jumps over the lazy dog.', style: `font:12px ${font('Normal')}` }),
+        h('div', { style: `font:12px ${font('Normal')}` }, h('u', { style: 'color:#00f', text: 'Hyperlink' })));
+    };
     const lb = G.listBox(THEMES.map((x) => x[0]), '(No Theme)', { height: 200, onChange: (v) => { pick = THEMES.find((x) => x[0] === v); draw(pick && pick[1]); } });
     draw(null);
     ui.dialog({ title: 'Theme', width: 470, body: G.row(h('div', { class: 'col', style: 'width:150px' }, h('label', { text: 'Choose a Theme:' }), lb), pv), buttons: [{ label: 'OK', primary: true, onClick: () => {
       if (!pick) return;
       const t = pick[1];
-      const d = doc();
       E.edit(L.N('Theme'), () => {
         D.touchKey(d, 'styles'); D.touchKey(d, 'bg');
-        const base = D.builtinStyles();
-        for (let i = 1; i <= 3; i++) { const id = D.useStyle(d, 'Heading' + i); d.styles[id].rPr = Object.assign({}, d.styles[id].rPr, { font: t ? t.head : base['Heading' + i].rPr.font, color: t ? t.hc : undefined }); }
-        d.styles.Normal.rPr = Object.assign({}, d.styles.Normal.rPr, { font: t ? t.body : undefined });
-        if (!t) delete d.styles.Normal.rPr.font;
+        for (let i = 1; i <= 3; i++) {
+          const id = D.useStyle(d, 'Heading' + i);
+          d.styles[id].rPr = Object.assign({}, d.styles[id].rPr, { color: t?.hc });
+        }
         d.bg = t ? t.bg : null;
         D.stylesChanged();
         return E.sel;
@@ -952,11 +911,11 @@
       L.clear(pv);
       const r = eff();
       const pp = st.type === 'paragraph' ? D.mergePPr(st.basedOn ? D.styleProps(d, st.basedOn).pPr : {}, st.pPr) : {};
-      pv.append(h('div', { style: 'height:3px;background:#ccc' }), h('div', { text: 'Sample Text Sample Text Sample Text Sample Text', style: R.runCSS(Object.assign({}, r, { sz: Math.min(r.sz || 12, 24) }), 1) + `;text-align:${{ center: 'center', right: 'right', both: 'justify' }[pp.jc] || 'left'};white-space:nowrap;overflow:hidden` }), h('div', { style: 'height:3px;background:#ccc' }));
+      pv.append(h('div', { style: 'height:3px;background:#ccc' }), h('div', { text: 'Sample Text Sample Text Sample Text Sample Text', style: R.runCSS(Object.assign({}, r, { sz: Math.min(r.sz || 12, 24) }), 1) + `;text-align:${{ __proto__: null, center: 'center', right: 'right', both: 'justify' }[pp.jc] || 'left'};white-space:nowrap;overflow:hidden` }), h('div', { style: 'height:3px;background:#ccc' }));
       const parts = [];
       if (st.basedOn) parts.push((d.styles[st.basedOn] ? D.styleDisplayName(d.styles[st.basedOn]) : st.basedOn) + ' +');
       for (const [k, v] of Object.entries(st.rPr)) if (v !== undefined) parts.push(k === 'font' ? L.t('Font: {0}', v) : k === 'sz' ? v + ' pt' : k === 'color' ? L.t('Font color: #{0}', v) : k === 'b' ? L.t(v ? 'Bold' : 'Not Bold') : k === 'i' ? L.t(v ? 'Italic' : 'Not Italic') : k === 'u' ? L.t('Underline: {0}', L.t((UNDERLINES.find((x) => x[0] === v) || [v, v])[1])) : k);
-      if (pp.jc) parts.push(L.t({ left: 'Left', center: 'Centered', right: 'Right', both: 'Justified' }[pp.jc]));
+      if (pp.jc) parts.push(L.t({ __proto__: null, left: 'Left', center: 'Centered', right: 'Right', both: 'Justified' }[pp.jc]));
       desc.textContent = parts.join(', ');
     }
     drawPv();

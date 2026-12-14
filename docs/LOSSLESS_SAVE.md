@@ -61,10 +61,16 @@ The contracts are in [suite.md, Preservation](suite.md#preservation); the per-fe
   - query tables;
   - custom XML.
 - **Lectern:**
+  - table-cell text directions, retained through text edits, copies, history and drafts (11/11 affected corpus cells);
+  - right-to-left table order (10/10 affected corpus tables), with cell selection and Tab in logical order;
+  - table style links and definitions, including sparse inherited cell/run formatting and detached copies (183/183 links in 54 decks);
+  - exact table widths, heights and margins (1,016/1,016 measured dimensions/defaults in two source decks; both reduced Office PDFs match);
+  - table fill/border theme colours and transforms (5,492/5,492 previously flattened colours retained);
   - media;
   - sections and custom shows;
   - comments;
   - SmartArt, OLE, ink, 3-D and chartEx frames;
+  - opaque equation runs in diagram data and drawing caches, retained through conversion to shapes, adjacent text edits, copies, history and drafts; conversion notices account for removed diagram parts;
   - unused masters and design-edit invalidation;
   - tags, actions and effects.
 - **Final measurement (`984eaf3`):**
@@ -74,7 +80,7 @@ The contracts are in [suite.md, Preservation](suite.md#preservation); the per-fe
     Page counts differ for 12 Word and 3 Excel files.
   - **Text:** Word keeps 776,207/776,869 words. PowerPoint keeps all 58,022 words.
   - **Cells:** Excel matches exactly in 883/889 saves.
-  - **Evidence:** `~/corpora/results/lossless-final-984eaf3/`.
+  - **Evidence:** `/work/corpora/results/lossless-final-984eaf3/`.
 
 ## Working rules
 
@@ -86,7 +92,7 @@ These are in addition to AGENTS.md.
   results and native DOCX/XLSX/PPTX PDFs; setup and endpoints are in [Testing](testing.md#office-2016-vm-http-openrepair-and-pdf-checks).
   Compare original and saved files. An inconclusive result is not a pass; a clean open/PDF does not replace
   the checklist's content and editability checks.
-- **Docs:** they describe the current state. Run details go in `~/corpora/results/<run>/README.md` and
+- **Docs:** they describe the current state. Run details go in `/work/corpora/results/<run>/README.md` and
   in commit bodies.
 - **Commit bodies:** what changed for the user, the measured numbers (and that the test fails on the
   previous commit), and what is pending.
@@ -150,13 +156,15 @@ These are in addition to AGENTS.md.
    original opens; rule `comment-shape`, which no original trips). Unedited
    saves losing a part the original used: Ledger 22 files → 1, Quire 31 → 2, Lectern 4 → 1, all damaged originals. The alarm now reports
    `unreferenced:` only for parts the original used (`orphan:` for the rest), so that count is direct.
+   The shared package reader also repairs the duplicate relationship IDs in `tdf93284.docx`.
+   The two picture references keep their IDs. The font table and theme receive unused IDs, and
+   both original WMF parts survive the save. This fixes the two missing parts in that sample.
+
    Still to do:
    - **Lectern ActiveX copies:** a copied control (the shape or its slide) is saved as its picture, with a notice;
      keeping it needs new ids across the slide, its VML drawing and its ActiveX parts, as Ledger does.
    - **Quire field codes** Word wouldn't write that way (one run, across paragraphs, around a bookmark) and
      **direction wrappers** (`w:dir`, `w:bdo`) are converted, now with a notice.
-   - `tdf93284.docx`: the original gives two relationships the same id (a picture and the font table); the save
-     keeps the picture's reference pointing at the font table.
    - Quire: text pasted as HTML, RTF or Markdown into a file from Word in another language keeps the built-in
      styles' ids (Heading 1, Table Grid, Quote); it is saved with the file's own style of that name, but Quire shows
      the built-in's look until the file is reopened.

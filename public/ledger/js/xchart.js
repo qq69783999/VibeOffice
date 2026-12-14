@@ -19,8 +19,17 @@
   const kids = (el, n) => (el ? el.children.filter((c) => !n || c.localName === n) : []);
   const kid = (el, n) => (el ? el.children.find((c) => c.localName === n) || null : null);
   const fOf = (el) => { if (!el) return null; const all = el.getElementsByTagName('*'); const f = all.find((e) => e.localName === 'f'); return f ? f.textContent.trim() : null; };
+  /* the DrawingML readers the shared chart reader takes (common/chart-read.js) */
+  const dmlOf = () => { const X = L.dml; return { kid: X.kid, kids: X.kids, at: X.at, num: X.num, path: X.path, desc: X.desc, fillIn: X.fillIn, line: X.line, runProps: X.runProps }; };
   XC.read = function (doc, wb, sh) {
-    const model = L.dml && L.dml.chart ? L.dml.chart(doc, themeCtx(wb)) : null;
+    /* the model of charts read from files (v2: secondary axes, markers, blanks, scaling, labels…); the simple one if that fails */
+    const ctx = themeCtx(wb), t = wb && wb.theme;
+    ctx.accent = (k) => ctx.theme.colors['accent' + k];
+    ctx.fonts = { mj: (t && t.major) || 'Cambria', mn: (t && t.minor) || 'Calibri' };
+    ctx.chartArea = L.chart.OFFICE_AREA;
+    let model = null;
+    if (L.chart.read && L.dml && L.dml.runProps) { try { model = L.chart.read(doc, dmlOf(), ctx); } catch (e) { model = null; } }
+    if (!model && L.dml && L.dml.chart) model = L.dml.chart(doc, themeCtx(wb));
     if (!model) return null;
     /* every formula in document order, so edited references can be written back in place */
     model.refs = doc.getElementsByTagName('*').filter((e) => e.localName === 'f').map((e) => e.textContent.trim());
@@ -39,7 +48,10 @@
     model.cacheCats = (model.cats || []).slice();
     model.imported = true;
     const v3 = kid(kid(doc, 'chart'), 'view3D');
-    if (v3) model.view3D = true;
+    if (v3) model.view3D = model.view3D || true;
+    /* Ledger's own fields for the chart and plot area ({t, color}); the v2 model's fills keep theirs (c) too */
+    const solid = (f) => (f && f.t === 'solid' ? Object.assign({}, f, { color: f.c }) : f);
+    if (model.v === 2) { model.bg = solid(model.bg); model.plotBg = solid(model.plotBg); return model; }
     const spPr = kid(plot, 'spPr');
     const pf = spPr && kid(spPr, 'solidFill');
     if (pf) { const c = L.dml.colorOf(pf, themeCtx(wb)); if (c) model.plotBg = { t: 'solid', color: c.c }; }
@@ -85,18 +97,24 @@
   /** the model to draw: cached values replaced by the cells' current values */
   XC.resolve = function (chart, wb, sh) {
     const m = Object.assign({}, chart);
-    let cats = null;
+    const v2 = chart.v === 2;
+    let cats = null, catNums = null;
     m.series = (chart.series || []).map((s, i) => {
       const o = Object.assign({}, s);
       const v = evalRef(s.valRef, wb, sh);
-      if (v) o.vals = v.vals.map((x) => (typeof x === 'number' ? x : typeof x === 'boolean' ? +x : x == null || x === '' ? null : 0)).map((x) => (x == null ? 0 : x));
+      /* (blank cells stay blank in a chart read from a file: its "show empty cells as" decides) */
+      if (v) o.vals = v.vals.map((x) => (typeof x === 'number' ? x : typeof x === 'boolean' ? +x : x == null || x === '' ? null : 0)).map((x) => (x == null && !v2 ? 0 : x));
       const nm = evalRef(s.nameRef, wb, sh);
       if (nm && nm.texts.length) o.name = nm.texts.join(' ');
-      if (!cats && s.catRef) { const c = evalRef(s.catRef, wb, sh); if (c) cats = chart.kind === 'scatter' ? c.vals.map((x) => (typeof x === 'number' ? x : 0)) : c.texts; }
+      if (v2 && s.xs && s.catRef) { const c = evalRef(s.catRef, wb, sh); if (c) o.xs = c.vals.every((x) => typeof x === 'number') ? c.vals.slice() : c.vals.map((_, k) => k + 1); }
+      if (!cats && s.catRef) {
+        const c = evalRef(s.catRef, wb, sh);
+        if (c) { cats = chart.kind === 'scatter' && !v2 ? c.vals.map((x) => (typeof x === 'number' ? x : 0)) : c.texts; if (v2 && c.vals.every((x) => typeof x === 'number')) catNums = c.vals.slice(); }
+      }
       if (!o.color) o.color = (chart.imported ? null : PAL2003[i % 8]) || L.chart.PALETTE[i % L.chart.PALETTE.length];
       return o;
     });
-    if (cats) m.cats = cats;
+    if (cats) { m.cats = cats; if (v2) m.catNums = catNums || undefined; }
     else if (!chart.series.some((s) => s.catRef)) { const n = Math.max(0, ...m.series.map((s) => s.vals.length)); if (!chart.cats || chart.cats.length !== n) m.cats = Array.from({ length: n }, (_, i) => String(i + 1)); }
     return m;
   };
@@ -104,10 +122,37 @@
   XC.render = function (chart, wb, sh, w, h, z) {
     if (L.render && !L.render.fillCSS) L.render.fillCSS = (f) => (f && f.t === 'solid' ? f.color || f.c || '#FFFFFF' : 'none');
     const m = XC.resolve(chart, wb, sh);
+    if (m.v === 2) {
+      /* drawn in points (common/chart-draw.js), shown at the drawing's size in pixels */
+      if (!m.bg) m.bg = { t: 'solid', c: '#FFFFFF', a: 1, color: '#FFFFFF' };
+      const pt = (x) => (x / (z || 1)) * 0.75;
+      const svg = L.chart.render(m, pt(w), pt(h), null);
+      svg.setAttribute('width', w); svg.setAttribute('height', h);
+      return svg;
+    }
     m.fsz = Math.max(6, (chart.fsz || 10) * (96 / 72) * (z || 1));
     if (!m.bg) m.bg = { t: 'solid', color: '#FFFFFF' };
     if (!chart.imported && !m.plotBg) m.plotBg = { t: 'solid', color: '#C0C0C0' };
     return L.chart.render(m, w, h, null);
+  };
+
+  /** a chart edited here, which Ledger saves from the simple fields (kind, series, colours…): the model it draws becomes
+      that too, so what is shown is what is saved (a chart read from a file is drawn from its full model until then) */
+  XC.plain = function (chart) {
+    if (!chart || chart.v !== 2) return Object.assign({}, chart);
+    const KEEP = ['kind', 'title', 'legend', 'gridY', 'labels', 'fsz', 'cats', 'axTitleX', 'axTitleY', 'numFmt', 'axisFmt', 'catRot', 'pieColors', 'imported', 'refs', 'cacheCats', 'dirty'];
+    const o = {};
+    for (const k of KEEP) if (chart[k] !== undefined) o[k] = chart[k];
+    const fill = (f) => (f && f.t === 'solid' ? { t: 'solid', color: f.color || f.c } : f && f.t === 'none' ? { t: 'none' } : undefined);
+    if (fill(chart.bg)) o.bg = fill(chart.bg);
+    if (fill(chart.plotBg)) o.plotBg = fill(chart.plotBg);
+    if (chart.view3D) o.view3D = true;
+    o.series = (chart.series || []).map((sr) => {
+      const x = { name: sr.name, vals: sr.vals, color: sr.color, nameRef: sr.nameRef, catRef: sr.catRef, valRef: sr.valRef, cacheVals: sr.cacheVals };
+      if (sr.overlay) x.overlay = sr.overlay;
+      return x;
+    });
+    return o;
   };
 
   /* ------------------------------------------------------------ reference maintenance */
@@ -121,8 +166,14 @@
       memo.set(t, out);
       return out;
     };
-    if (chart.refs) chart.refs = chart.refs.map(conv);
-    for (const s of chart.series || []) { s.nameRef = conv(s.nameRef); s.catRef = conv(s.catRef); s.valRef = conv(s.valRef); }
+    const refs = chart.refs?.map(conv);
+    const series = chart.series?.map(s => {
+      const updated = {};
+      for (const key of ['nameRef', 'catRef', 'valRef']) if (s[key] && conv(s[key]) !== s[key]) updated[key] = conv(s[key]);
+      return Object.keys(updated).length ? { ...s, ...updated } : s;
+    });
+    if (![...memo].some(([old, now]) => old !== now)) return chart;
+    return { ...chart, refs, series };
   }
   XC.adjust = (chart, fn) => mapRefs(chart, fn);
   XC.rename = (chart, from, to) => mapRefs(chart, (ast) => F.renameSheet(ast, from, to));
@@ -132,13 +183,13 @@
   };
 
   /* ------------------------------------------------------------ writing */
-  const esc = (s) => L.xml.esc(String(s));
+  const esc = L.xml.esc;
   const hex = (c) => String(c || '#000000').replace('#', '').toUpperCase();
   function cacheXml(kind, vals, fmt) {
-    if (kind === 'num') return `<c:numCache><c:formatCode>${esc(fmt || 'General')}</c:formatCode><c:ptCount val="${vals.length}"/>` + vals.map((v, i) => (typeof v === 'number' && isFinite(v) ? `<c:pt idx="${i}"><c:v>${v}</c:v></c:pt>` : '')).join('') + '</c:numCache>';
-    return `<c:strCache><c:ptCount val="${vals.length}"/>` + vals.map((v, i) => `<c:pt idx="${i}"><c:v>${esc(v == null ? '' : v)}</c:v></c:pt>`).join('') + '</c:strCache>';
+    if (kind === 'num') return `<c:numCache><c:formatCode>${esc(fmt || 'General')}</c:formatCode><c:ptCount val="${esc(vals.length)}"/>` + vals.map((v, i) => (typeof v === 'number' && isFinite(v) ? `<c:pt idx="${esc(i)}"><c:v>${v}</c:v></c:pt>` : '')).join('') + '</c:numCache>';
+    return `<c:strCache><c:ptCount val="${esc(vals.length)}"/>` + vals.map((v, i) => `<c:pt idx="${esc(i)}"><c:v>${esc(v == null ? '' : v)}</c:v></c:pt>`).join('') + '</c:strCache>';
   }
-  const richTitle = (text, sz, bold) => `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${sz}" b="${bold ? 1 : 0}"/></a:pPr><a:r><a:rPr lang="en-US" sz="${sz}" b="${bold ? 1 : 0}"/><a:t>${esc(text)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`;
+  const richTitle = (text, sz, bold) => `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${esc(sz)}" b="${bold ? 1 : 0}"/></a:pPr><a:r><a:rPr lang="en-US" sz="${esc(sz)}" b="${bold ? 1 : 0}"/><a:t>${esc(text)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`;
   const richTitleV = (text) => `<c:title><c:tx><c:rich><a:bodyPr rot="-5400000" vert="horz"/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1000" b="1"/></a:pPr><a:r><a:rPr lang="en-US" sz="1000" b="1"/><a:t>${esc(text)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`;
   XC.toXml = function (chart, wb, d) {
     const sh = d && d.sheet ? d.sheet : wb.sheets[wb.active];
@@ -152,28 +203,28 @@
       const col = hex(s.color || PAL2003[i % 8]);
       const name = s.nameRef ? `<c:tx><c:strRef><c:f>${esc(s.nameRef)}</c:f>${cacheXml('str', [s.name])}</c:strRef></c:tx>` : `<c:tx><c:v>${esc(s.name || 'Series' + (i + 1))}</c:v></c:tx>`;
       const isLine = /^line/.test(k) || isScatter;
-      const sp = k === 'scatter' ? '<c:spPr><a:ln w="28575"><a:noFill/></a:ln></c:spPr>' : isLine ? `<c:spPr><a:ln w="28575"><a:solidFill><a:srgbClr val="${col}"/></a:solidFill></a:ln></c:spPr>` : `<c:spPr><a:solidFill><a:srgbClr val="${col}"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln></c:spPr>`;
+      const sp = k === 'scatter' ? '<c:spPr><a:ln w="28575"><a:noFill/></a:ln></c:spPr>' : isLine ? `<c:spPr><a:ln w="28575"><a:solidFill><a:srgbClr val="${esc(col)}"/></a:solidFill></a:ln></c:spPr>` : `<c:spPr><a:solidFill><a:srgbClr val="${esc(col)}"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln></c:spPr>`;
       let marker = '';
       if (k === 'line' || k === 'lineStacked') marker = '<c:marker><c:symbol val="none"/></c:marker>';
-      else if (/^line|scatter/.test(k)) marker = `<c:marker><c:symbol val="square"/><c:size val="5"/><c:spPr><a:solidFill><a:srgbClr val="${col}"/></a:solidFill></c:spPr></c:marker>`;
+      else if (/^line|scatter/.test(k)) marker = `<c:marker><c:symbol val="square"/><c:size val="5"/><c:spPr><a:solidFill><a:srgbClr val="${esc(col)}"/></a:solidFill></c:spPr></c:marker>`;
       let dpts = '';
-      if (isPie) dpts = (m.cats || []).map((_, j) => `<c:dPt><c:idx val="${j}"/><c:bubble3D val="0"/><c:spPr><a:solidFill><a:srgbClr val="${hex((chart.pieColors && chart.pieColors[j]) || PAL2003[j % PAL2003.length])}"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln></c:spPr></c:dPt>`).join('');
+      if (isPie) dpts = (m.cats || []).map((_, j) => `<c:dPt><c:idx val="${esc(j)}"/><c:bubble3D val="0"/><c:spPr><a:solidFill><a:srgbClr val="${esc(hex((chart.pieColors && chart.pieColors[j]) || PAL2003[j % PAL2003.length]))}"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln></c:spPr></c:dPt>`).join('');
       const cats = m.cats || [];
       const catEl = isScatter ? 'c:xVal' : 'c:cat';
       const valEl = isScatter ? 'c:yVal' : 'c:val';
       const catNum = isScatter || cats.every((x) => typeof x === 'number');
       const catXml = s.catRef ? `<${catEl}>${catNum ? `<c:numRef><c:f>${esc(s.catRef)}</c:f>${cacheXml('num', cats.map(Number))}</c:numRef>` : `<c:strRef><c:f>${esc(s.catRef)}</c:f>${cacheXml('str', cats)}</c:strRef>`}</${catEl}>` : '';
-      const valXml = `<${valEl}>${s.valRef ? `<c:numRef><c:f>${esc(s.valRef)}</c:f>${cacheXml('num', s.vals)}</c:numRef>` : `<c:numLit><c:formatCode>General</c:formatCode><c:ptCount val="${s.vals.length}"/>${s.vals.map((v, j) => `<c:pt idx="${j}"><c:v>${v}</c:v></c:pt>`).join('')}</c:numLit>`}</${valEl}>`;
+      const valXml = `<${valEl}>${s.valRef ? `<c:numRef><c:f>${esc(s.valRef)}</c:f>${cacheXml('num', s.vals)}</c:numRef>` : `<c:numLit><c:formatCode>General</c:formatCode><c:ptCount val="${esc(s.vals.length)}"/>${s.vals.map((v, j) => `<c:pt idx="${esc(j)}"><c:v>${v}</c:v></c:pt>`).join('')}</c:numLit>`}</${valEl}>`;
       const labels = chart.labels ? '<c:dLbls><c:showLegendKey val="0"/><c:showVal val="' + (isPie ? 0 : 1) + '"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="' + (isPie ? 1 : 0) + '"/><c:showBubbleSize val="0"/></c:dLbls>' : '';
-      ser += `<c:ser><c:idx val="${i}"/><c:order val="${i}"/>${name}${sp}${isLine ? marker : ''}${dpts}${labels}${catXml}${valXml}${isLine && !isScatter ? '<c:smooth val="0"/>' : isScatter ? '<c:smooth val="0"/>' : ''}</c:ser>`;
+      ser += `<c:ser><c:idx val="${esc(i)}"/><c:order val="${esc(i)}"/>${name}${sp}${isLine ? marker : ''}${dpts}${labels}${catXml}${valXml}${isLine && !isScatter ? '<c:smooth val="0"/>' : isScatter ? '<c:smooth val="0"/>' : ''}</c:ser>`;
     });
     const AX1 = 50010001, AX2 = 50010002;
     let plotType;
     if (isPie) plotType = k === 'pie' ? `<c:pieChart><c:varyColors val="1"/>${ser}<c:firstSliceAng val="0"/></c:pieChart>` : `<c:doughnutChart><c:varyColors val="1"/>${ser}<c:firstSliceAng val="0"/><c:holeSize val="50"/></c:doughnutChart>`;
-    else if (isScatter) plotType = `<c:scatterChart><c:scatterStyle val="lineMarker"/><c:varyColors val="0"/>${ser}<c:axId val="${AX1}"/><c:axId val="${AX2}"/></c:scatterChart>`;
-    else if (/^line/.test(k)) plotType = `<c:lineChart><c:grouping val="${k === 'lineStacked' ? 'stacked' : 'standard'}"/><c:varyColors val="0"/>${ser}<c:marker val="1"/><c:axId val="${AX1}"/><c:axId val="${AX2}"/></c:lineChart>`;
-    else if (/^area/.test(k)) plotType = `<c:areaChart><c:grouping val="${k === 'areaStacked' ? 'stacked' : 'standard'}"/><c:varyColors val="0"/>${ser}<c:axId val="${AX1}"/><c:axId val="${AX2}"/></c:areaChart>`;
-    else plotType = `<c:barChart><c:barDir val="${barDir}"/><c:grouping val="${grouping}"/><c:varyColors val="0"/>${ser}<c:gapWidth val="150"/>${grouping !== 'clustered' ? '<c:overlap val="100"/>' : ''}<c:axId val="${AX1}"/><c:axId val="${AX2}"/></c:barChart>`;
+    else if (isScatter) plotType = `<c:scatterChart><c:scatterStyle val="lineMarker"/><c:varyColors val="0"/>${ser}<c:axId val="${esc(AX1)}"/><c:axId val="${esc(AX2)}"/></c:scatterChart>`;
+    else if (/^line/.test(k)) plotType = `<c:lineChart><c:grouping val="${k === 'lineStacked' ? 'stacked' : 'standard'}"/><c:varyColors val="0"/>${ser}<c:marker val="1"/><c:axId val="${esc(AX1)}"/><c:axId val="${esc(AX2)}"/></c:lineChart>`;
+    else if (/^area/.test(k)) plotType = `<c:areaChart><c:grouping val="${k === 'areaStacked' ? 'stacked' : 'standard'}"/><c:varyColors val="0"/>${ser}<c:axId val="${esc(AX1)}"/><c:axId val="${esc(AX2)}"/></c:areaChart>`;
+    else plotType = `<c:barChart><c:barDir val="${esc(barDir)}"/><c:grouping val="${esc(grouping)}"/><c:varyColors val="0"/>${ser}<c:gapWidth val="150"/>${grouping !== 'clustered' ? '<c:overlap val="100"/>' : ''}<c:axId val="${esc(AX1)}"/><c:axId val="${esc(AX2)}"/></c:barChart>`;
     const grid = chart.gridY !== false ? '<c:majorGridlines><c:spPr><a:ln w="3175"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln></c:spPr></c:majorGridlines>' : '';
     const axLine = '<c:spPr><a:ln w="3175"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln></c:spPr><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1000"/></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>';
     const horizBar = barDir === 'bar' && !isScatter && !/^(line|area)/.test(k);
@@ -183,19 +234,19 @@
       const xTitle = chart.axTitleX ? (horizBar ? richTitleV(chart.axTitleX) : richTitle(chart.axTitleX, 1000, true)) : '';
       const yTitle = chart.axTitleY ? (horizBar ? richTitle(chart.axTitleY, 1000, true) : richTitleV(chart.axTitleY)) : '';
       if (isScatter) {
-        axes = `<c:valAx><c:axId val="${AX1}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/>${xTitle}<c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>${axLine}<c:crossAx val="${AX2}"/><c:crosses val="autoZero"/><c:crossBetween val="midCat"/></c:valAx>` +
-          `<c:valAx><c:axId val="${AX2}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/>${grid}${yTitle}<c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>${axLine}<c:crossAx val="${AX1}"/><c:crosses val="autoZero"/><c:crossBetween val="midCat"/></c:valAx>`;
+        axes = `<c:valAx><c:axId val="${esc(AX1)}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/>${xTitle}<c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>${axLine}<c:crossAx val="${esc(AX2)}"/><c:crosses val="autoZero"/><c:crossBetween val="midCat"/></c:valAx>` +
+          `<c:valAx><c:axId val="${esc(AX2)}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/>${grid}${yTitle}<c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>${axLine}<c:crossAx val="${esc(AX1)}"/><c:crosses val="autoZero"/><c:crossBetween val="midCat"/></c:valAx>`;
       } else {
-        axes = `<c:catAx><c:axId val="${AX1}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${catPos}"/>${xTitle}<c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>${axLine}<c:crossAx val="${AX2}"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>` +
-          `<c:valAx><c:axId val="${AX2}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${valPos}"/>${grid}${yTitle}<c:numFmt formatCode="${/Pct$/.test(k) ? '0%' : 'General'}" sourceLinked="1"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>${axLine}<c:crossAx val="${AX1}"/><c:crosses val="autoZero"/><c:crossBetween val="${/^area/.test(k) ? 'midCat' : 'between'}"/></c:valAx>`;
+        axes = `<c:catAx><c:axId val="${esc(AX1)}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${esc(catPos)}"/>${xTitle}<c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>${axLine}<c:crossAx val="${esc(AX2)}"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>` +
+          `<c:valAx><c:axId val="${esc(AX2)}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${esc(valPos)}"/>${grid}${yTitle}<c:numFmt formatCode="${/Pct$/.test(k) ? '0%' : 'General'}" sourceLinked="1"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>${axLine}<c:crossAx val="${esc(AX1)}"/><c:crosses val="autoZero"/><c:crossBetween val="${/^area/.test(k) ? 'midCat' : 'between'}"/></c:valAx>`;
       }
     }
-    const plotFill = chart.plotBg && chart.plotBg.t === 'solid' ? `<c:spPr><a:solidFill><a:srgbClr val="${hex(chart.plotBg.color)}"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="808080"/></a:solidFill></a:ln></c:spPr>` : !chart.imported && !isPie ? '<c:spPr><a:solidFill><a:srgbClr val="C0C0C0"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="808080"/></a:solidFill></a:ln></c:spPr>' : '';
-    const legend = chart.legend && chart.legend !== 'none' ? `<c:legend><c:legendPos val="${chart.legend}"/><c:overlay val="0"/><c:spPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln w="3175"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln></c:spPr></c:legend>` : '';
+    const plotFill = chart.plotBg && chart.plotBg.t === 'solid' ? `<c:spPr><a:solidFill><a:srgbClr val="${esc(hex(chart.plotBg.color))}"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="808080"/></a:solidFill></a:ln></c:spPr>` : !chart.imported && !isPie ? '<c:spPr><a:solidFill><a:srgbClr val="C0C0C0"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="808080"/></a:solidFill></a:ln></c:spPr>' : '';
+    const legend = chart.legend && chart.legend !== 'none' ? `<c:legend><c:legendPos val="${esc(chart.legend)}"/><c:overlay val="0"/><c:spPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln w="3175"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln></c:spPr></c:legend>` : '';
     const title = chart.title ? richTitle(chart.title, 1200, true) : '';
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
       '<c:roundedCorners val="0"/><c:chart>' + title + `<c:autoTitleDeleted val="${title ? 0 : 1}"/>` + `<c:plotArea><c:layout/>${plotType}${axes}${plotFill}</c:plotArea>${legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>` +
-      `<c:spPr><a:solidFill><a:srgbClr val="${hex((chart.bg && chart.bg.color) || '#FFFFFF')}"/></a:solidFill><a:ln w="3175"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln></c:spPr>` +
+      `<c:spPr><a:solidFill><a:srgbClr val="${esc(hex((chart.bg && chart.bg.color) || '#FFFFFF'))}"/></a:solidFill><a:ln w="3175"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln></c:spPr>` +
       '<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1000" b="0" i="0"><a:latin typeface="Arial"/><a:cs typeface="Arial"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>' +
       '<c:printSettings><c:headerFooter/><c:pageMargins b="1" l="0.75" r="0.75" t="1" header="0.5" footer="0.5"/><c:pageSetup/></c:printSettings></c:chartSpace>';
   };
@@ -238,7 +289,7 @@
   const subName = (k) => { for (const t of TYPES) for (const [id, l] of t.subs) if (id === k) return l; return k; };
   const typeIcon = (kind) => {
     const s = 40;
-    const bars = (pts, horiz) => pts.map(([x, y, w, hh, col]) => (horiz ? `<rect x="${y}" y="${x}" width="${hh}" height="${w}" fill="${col}" stroke="#000" stroke-width=".5"/>` : `<rect x="${x}" y="${s - 4 - hh - y}" width="${w}" height="${hh}" fill="${col}" stroke="#000" stroke-width=".5"/>`)).join('');
+    const bars = (pts, horiz) => pts.map(([x, y, w, hh, col]) => (horiz ? `<rect x="${esc(y)}" y="${esc(x)}" width="${esc(hh)}" height="${esc(w)}" fill="${esc(col)}" stroke="#000" stroke-width=".5"/>` : `<rect x="${esc(x)}" y="${s - 4 - hh - y}" width="${esc(w)}" height="${esc(hh)}" fill="${esc(col)}" stroke="#000" stroke-width=".5"/>`)).join('');
     const c1 = '#9999FF', c2 = '#993366', c3 = '#FFFFCC';
     let body = '';
     switch (kind) {
@@ -248,13 +299,13 @@
       case 'bar': body = bars([[6, 4, 5, 14, c1], [11, 4, 5, 22, c2], [20, 4, 5, 18, c1], [25, 4, 5, 28, c2]], true); break;
       case 'barStacked': body = bars([[8, 4, 8, 12, c1], [8, 16, 8, 8, c2], [22, 4, 8, 18, c1], [22, 22, 8, 10, c2]], true); break;
       case 'line': case 'lineMarkers': body = `<polyline points="4,30 14,20 24,24 36,8" fill="none" stroke="#000080" stroke-width="1.5"/><polyline points="4,34 14,28 24,30 36,22" fill="none" stroke="#FF00FF" stroke-width="1.5"/>` + (kind === 'lineMarkers' ? [[4, 30], [14, 20], [24, 24], [36, 8]].map(([x, y]) => `<rect x="${x - 2}" y="${y - 2}" width="4" height="4" fill="#000080"/>`).join('') : ''); break;
-      case 'pie': body = `<circle cx="20" cy="20" r="14" fill="${c1}" stroke="#000" stroke-width=".5"/><path d="M20,20 L20,6 A14,14 0 0 1 33,25 Z" fill="${c2}" stroke="#000" stroke-width=".5"/><path d="M20,20 L33,25 A14,14 0 0 1 14,33 Z" fill="${c3}" stroke="#000" stroke-width=".5"/>`; break;
-      case 'doughnut': body = `<circle cx="20" cy="20" r="14" fill="${c1}" stroke="#000" stroke-width=".5"/><path d="M20,20 L20,6 A14,14 0 0 1 33,25 Z" fill="${c2}" stroke="#000" stroke-width=".5"/><circle cx="20" cy="20" r="6" fill="#fff" stroke="#000" stroke-width=".5"/>`; break;
+      case 'pie': body = `<circle cx="20" cy="20" r="14" fill="${esc(c1)}" stroke="#000" stroke-width=".5"/><path d="M20,20 L20,6 A14,14 0 0 1 33,25 Z" fill="${esc(c2)}" stroke="#000" stroke-width=".5"/><path d="M20,20 L33,25 A14,14 0 0 1 14,33 Z" fill="${esc(c3)}" stroke="#000" stroke-width=".5"/>`; break;
+      case 'doughnut': body = `<circle cx="20" cy="20" r="14" fill="${esc(c1)}" stroke="#000" stroke-width=".5"/><path d="M20,20 L20,6 A14,14 0 0 1 33,25 Z" fill="${esc(c2)}" stroke="#000" stroke-width=".5"/><circle cx="20" cy="20" r="6" fill="#fff" stroke="#000" stroke-width=".5"/>`; break;
       case 'scatter': body = [[6, 30], [10, 24], [16, 26], [22, 14], [28, 16], [34, 8]].map(([x, y]) => `<rect x="${x - 2}" y="${y - 2}" width="4" height="4" fill="#000080"/>`).join(''); break;
-      case 'area': case 'areaStacked': body = `<polygon points="4,36 4,20 16,12 26,18 36,6 36,36" fill="${c1}" stroke="#000" stroke-width=".5"/><polygon points="4,36 4,28 16,24 26,28 36,20 36,36" fill="${c2}" stroke="#000" stroke-width=".5"/>`; break;
+      case 'area': case 'areaStacked': body = `<polygon points="4,36 4,20 16,12 26,18 36,6 36,36" fill="${esc(c1)}" stroke="#000" stroke-width=".5"/><polygon points="4,36 4,28 16,24 26,28 36,20 36,36" fill="${esc(c2)}" stroke="#000" stroke-width=".5"/>`; break;
       default: break;
     }
-    return `<svg width="${s}" height="${s}" viewBox="0 0 ${s} ${s}"><rect x="0" y="0" width="${s}" height="${s}" fill="#fff"/>${body}</svg>`;
+    return `<svg width="${esc(s)}" height="${esc(s)}" viewBox="0 0 ${esc(s)} ${esc(s)}"><rect x="0" y="0" width="${esc(s)}" height="${esc(s)}" fill="#fff"/>${body}</svg>`;
   };
   const CW = (L.chartWizard = {});
   CW.TYPES = TYPES;
@@ -270,7 +321,7 @@
   };
   CW.setKind = function (d, kind) {
     const sh = L.grid.sheet();
-    const nc = Object.assign({}, d.chart, { kind, dirty: true });
+    const nc = Object.assign(XC.plain(d.chart), { kind, dirty: true });
     const nd = Object.assign({}, d, { chart: nc });
     L.ops.tx(sh.wb, 'Chart Type', () => L.ops.setDrawings(sh, sh.drawings.map((x) => (x === d ? nd : x))));
     L.grid.selectObject(nd); L.grid.syncObjects(true);
@@ -393,7 +444,7 @@
         if (!ok) { resolve(null); return; }
         const m = model();
         if (!m.series.length) { ui.msg('The chart has no data. Select a range with numbers first.', { icon: 'warn' }); resolve(null); return; }
-        const chart = Object.assign({}, editing ? editing.chart : {}, m, { dirty: true, imported: editing ? editing.chart.imported : false });
+        const chart = Object.assign(editing ? XC.plain(editing.chart) : {}, m, { dirty: true, imported: editing ? editing.chart.imported : false });
         delete chart.refs;
         if (editing) {
           const nd = Object.assign({}, editing, { chart });

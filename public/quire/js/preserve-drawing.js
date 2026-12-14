@@ -7,7 +7,7 @@
   const value = v => JSON.stringify(v ?? null);
   const names = new Set(['pic', 'sp', 'wsp', 'wgp', 'wpc', 'grpSp', 'lockedCanvas', 'shape', 'rect', 'roundrect', 'oval', 'line', 'group', 'image', 'polyline', 'arc']);
   const vml = e => e.namespaceURI === K.KNOWN_NS.v;
-  const decl = Object.entries(K.KNOWN_NS).map(([p, ns]) => 'xmlns:' + p + '="' + ns + '"').join(' ');
+  const decl = Object.entries(K.KNOWN_NS).map(([p, ns]) => 'xmlns:' + p + '="' + K.esc(ns) + '"').join(' ');
   const find = (e, name) => [e, ...Array.from(e?.getElementsByTagName('*') || [])].find(c => c?.localName === name);
   function outer(tree) {
     const frames = [], anchors = [], metadata = [];
@@ -109,8 +109,8 @@
       const border = object.border;
       const line = object.t === 'img' ? border && border.val !== 'nil' && { c: '#' + (border.color === 'auto' ? '000000' : (border.color || '000000').replace(/^#/, '')), w: border.sz, dash: border.val === 'dashed' ? 'dash' : 'solid' } : object.line;
       attrs.stroked = !line || line.t === 'none' ? 'f' : 't'; attrs.strokecolor = line?.c || null; attrs.strokeweight = line?.w != null ? line.w + 'pt' : null;
-      const arrow = a => ({ triangle: 'block', stealth: 'classic', arrow: 'open', diamond: 'diamond', oval: 'oval' }[a?.type] || 'none');
-      const dash = { sysDot: 'shortdot', sysDash: 'shortdash', lgDash: 'longdash', lgDashDot: 'longdashdot', lgDashDotDot: 'longdashdotdot', sysDashDot: 'shortdashdot', sysDashDotDot: 'shortdashdotdot' }[line?.dash] || line?.dash || 'solid';
+      const arrow = a => ({ __proto__: null, triangle: 'block', stealth: 'classic', arrow: 'open', diamond: 'diamond', oval: 'oval' }[a?.type] || 'none');
+      const dash = { __proto__: null, sysDot: 'shortdot', sysDash: 'shortdash', lgDash: 'longdash', lgDashDot: 'longdashdot', lgDashDotDot: 'longdashdotdot', sysDashDot: 'shortdashdot', sysDashDotDot: 'shortdashdotdot' }[line?.dash] || line?.dash || 'solid';
       xml = vmlChild(xml, 'stroke', attrs.stroked === 'f' ? '' : tag('stroke', { color: line.c, weight: (line.w || 0.75) + 'pt', dashstyle: dash, startarrow: arrow(line.head), endarrow: arrow(line.tail) }));
     }
     if (changed('shadow')) {
@@ -123,8 +123,10 @@
       if (changed('crop')) for (const [side, key] of [['left', 'l'], ['right', 'r'], ['top', 't'], ['bottom', 'b']]) a['crop' + side] = object.crop?.[key] || null;
       if (changed('gray')) a.grayscale = object.gray ? 't' : null;
       if (changed('bw')) a.bilevel = object.bw ? 't' : null;
-      if (changed('bright') || changed('washout')) a.blacklevel = object.washout ? '22938f' : Math.round((object.bright || 0) * 65536) + 'f';
-      if (changed('contrast') || changed('washout')) a.gain = object.washout ? '19661f' : Math.round((1 + (object.contrast || 0)) * 65536) + 'f';
+      // VML's blacklevel is half DrawingML's brightness, and its gain the contrast slope (L.lumFilter)
+      const contrast = object.contrast || 0, slope = contrast >= 0 ? 1 / Math.max(1 - contrast, 0.001) : 1 + contrast;
+      if (changed('bright') || changed('washout')) a.blacklevel = object.washout ? '22938f' : Math.round((object.bright || 0) / 2 * 65536) + 'f';
+      if (changed('contrast') || changed('washout')) a.gain = object.washout ? '19661f' : Math.round(slope * 65536) + 'f';
       if (Object.keys(a).length) xml = vmlChild(xml, 'imagedata', K.attributes(raw(image), a));
     }
     return K.attributes(xml, attrs);

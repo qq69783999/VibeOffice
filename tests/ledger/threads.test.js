@@ -1,12 +1,12 @@
 /* Complete threads, their legacy links and persons survive edits and copies. */
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
+const fs = require('node:fs'), path = require('node:path');
 const L = require('./load.js');
 L.layout = { invalidate() {}, touchMerges() {} };
 require('../../public/ledger/js/ops.js');
 const K = L.opc, O = L.ops;
-const corpus = process.env.VO_CORPORA || path.join(os.homedir(), 'corpora');
+const corpus = process.env.VO_CORPORA || '/work/corpora';
 const file = path.join(corpus, 'excel/libreoffice__accaee5c7a5a__threadedComment.xlsx');
 const part = 'xl/threadedComments/threadedComment1.xml', person = 'xl/persons/person.xml';
 const rootId = '{FB8EA27E-C1B6-4481-B034-193455CC7425}';
@@ -48,6 +48,13 @@ test('row shifts and deletion move every reply and keep legacy links; undo resto
   wb.undo.redo(); s = await save(wb, 'rows-redo'); assert.equal(all(s.pkg)[1].getAttribute('ref'), 'A4');
   O.insertLines(sh, 'r', 3, -1); s = await save(wb, 'delete'); assert.equal(all(s.pkg).length, 0);
   wb.undo.undo(); s = await save(wb, 'delete-undo'); assert.equal(all(s.pkg).length, 2);
+});
+test('an edited threaded comment emits only valid XML characters and retains whitespace', async t => {
+  const wb = await open(t); if (!wb) return;
+  const c = cm(wb), text = 'Line 1\n\tLine 2 & <text>';
+  O.tx(wb, 'Edit Comment', () => O.setComment(wb.sheets[0], c.r, c.c, { ...c, text: text + '\0\x1f', runs: undefined }));
+  const s = await save(wb, 'note-controls');
+  assert.equal(all(s.pkg)[0].getElementsByTagName('text')[0].textContent, text);
 });
 test('editing a displayed note updates the root while retaining replies, identities and undo', async t => {
   const wb = await open(t); if (!wb) return;

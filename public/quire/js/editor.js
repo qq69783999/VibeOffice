@@ -217,8 +217,10 @@
     /* a selection being dragged stays in the story it started in (body, a header, a text box…) */
     const anchor = !s.isCollapsed && isEditableNode(s.anchorNode) ? LY.domToPos(s.anchorNode, s.anchorOffset) : null;
     const story = anchor ? D.storyOf(doc(), anchor.p) : null;
+    /* in a text box's (or a shape's) text area, away from its lines: the nearest of its own */
+    const under = !story && document.elementFromPoint(pt.x, pt.y), tbx = under && under.closest && under.closest('.tbx');
     let frag = null, bd = Infinity, below = false, level = false, box = null;
-    for (const f of LY.root.querySelectorAll(story ? '.p' : '.pg-body .p, .pg-hdr .p, .pg-ftr .p')) {
+    for (const f of (tbx || LY.root).querySelectorAll(story || tbx ? '.p' : '.pg-body .p, .pg-hdr .p, .pg-ftr .p')) {
       if (story) { const q = D.byId(doc(), +f.dataset.pid); if (!q || D.storyOf(doc(), q) !== story) continue; }
       const fr = f.getBoundingClientRect();
       if (!fr.height) continue;
@@ -298,10 +300,12 @@
     }
     return false;
   };
-  /** delete the current selection (if any) and return the caret position */
-  E.deleteSelection = function () {
+  /** delete the current selection (if any) and return the caret position; o.wholeTable (Cut, Backspace): a whole
+   *  table selected goes, as in Word, where Delete empties its cells */
+  E.deleteSelection = function (o) {
     if (E.collapsed()) return E.sel.f;
     const [a, b] = E.range();
+    if (E.cellSel && o && o.wholeTable && !O.tracking()) { const r = removeTable(); if (r) return r; }
     if (E.cellSel) { const r = clearCells(); if (r) return r; }
     if (E.rowSel && !O.tracking()) return deleteRowSel(a, b);   /* tracked, the text is marked deleted as any (rows can't be) */
     const pos = O.deleteRange(a, b);
@@ -321,6 +325,13 @@
     d._idxDirty = true;
     O.repairFields(D.storyOf(d, pos.p));
     return pos;
+  }
+  /* every cell of a table selected: the table itself goes (tracked, its cells are emptied as before) */
+  function removeTable() {
+    const t = E.cellSel && E.cellSel.tbl;
+    if (!t || !L.tables.wholeSelected()) return null;
+    E.cellSel = null;
+    return O.removeBlock(t);
   }
   function clearCells() {
     const cs = E.cellSel;
@@ -396,7 +407,7 @@
   E.backspace = function (word) {
     if (!E.sel) return;
     const d = doc();
-    if (!E.collapsed()) { E.edit(L.N('Delete'), () => E.deleteSelection()); return; }
+    if (!E.collapsed()) { E.edit(L.N('Delete'), () => E.deleteSelection({ wholeTable: true })); return; }
     const pos = E.sel.f;
     const p = pos.p;
     if (pos.o === 0) {
@@ -575,8 +586,8 @@
     const ctx = LY.tblCtx(pos.p);
     return D.rProps(doc(), pos.p, it && !D.isMarker(it) ? it : null, ctx);
   }
-  /** is a run property uniform over the selection? returns value or undefined when mixed */
-  E.uniformRun = function (key) {
+  /** is a run property uniform over the selection? returns its value, or `mixed` (default undefined) when it varies */
+  E.uniformRun = function (key, mixed) {
     if (!E.sel || E.collapsed()) return E.curRun()[key];
     const [a, b] = E.range();
     const d = doc();
@@ -590,7 +601,7 @@
         const s0 = pos; pos += n;
         if (!n || pos <= s || s0 >= e) continue;
         const v = D.rProps(d, p, it, ctx)[key];
-        if (first) { val = v; first = false; } else if (JSON.stringify(v) !== JSON.stringify(val)) return undefined;
+        if (first) { val = v; first = false; } else if (JSON.stringify(v) !== JSON.stringify(val)) return mixed;
       }
     }
     return first ? E.curRun()[key] : val;
@@ -833,34 +844,47 @@
     if (alt && shift && (k === 'ArrowLeft' || k === 'ArrowRight')) { e.preventDefault(); L.ui.exec(k === 'ArrowLeft' ? 'promote' : 'demote'); return; }
     /* objects: arrow keys nudge floating objects */
     if (E.objSel && E.objSel.float && /^Arrow/.test(k) && L.drawing) { e.preventDefault(); L.drawing.nudge(k, ctrl ? 1 : 7.2); return; }
-    /* typing over a selected floating object does nothing */
-    if (k.length === 1 && !ctrl && !alt && E.objSel && E.objSel.float) { e.preventDefault(); return; }
+    /* typing on a selected floating shape goes into its text (Word); over another floating object it does nothing */
+    if (k.length === 1 && !ctrl && !alt && E.objSel && E.objSel.float) { e.preventDefault(); const c = L.ui.cmds.shapeText; if (c && c.enabled()) L.drawing.editText(k); return; }
   }
 
   /* ---------- clipboard ---------- */
   E.clip = null; /* internal clipboard: {blocks, text} */
   function onCopy(e, cut) {
-    if (!E.sel || E.collapsed()) { if (!E.objSel) return; }
+    if (!E.sel || E.collapsed()) { if (!E.objSel && !E.cellSel) return; }
     e.preventDefault();
     const data = E.copyData();
     if (!data) return;
     try {
       e.clipboardData.setData('text/plain', data.text);
       e.clipboardData.setData('text/html', data.html);
-      e.clipboardData.setData('application/x-quire', JSON.stringify({ blocks: data.blocks, media: data.media, preserved: data.preserved }));
+      e.clipboardData.setData('application/x-quire', JSON.stringify({ blocks: data.blocks, media: data.media, bodies: data.bodies, preserved: data.preserved }));
     } catch (err) { /* ignore */ }
     E.clip = data;
-    if (cut) E.edit(L.N('Cut'), () => E.deleteSelection());
+    if (cut) E.edit(L.N('Cut'), () => E.deleteSelection({ wholeTable: true }));
   }
   E.copyData = function () {
     if (!E.sel) return null;
-    const [a, b] = E.range();
-    if (D.eqPos(a, b)) return null;
-    const blocks = O.copyRange(a, b);
-    const text = O.textRange(a, b);
-    const html = L.htmlio ? L.htmlio.blocksToHTML(blocks, { clipboard: true }) : L.esc(text);
+    let [a, b] = E.range();
+    if (D.eqPos(a, b) && !E.cellSel) return null;
+    // Crossing a table edge selects whole rows, just as deleteRowSel removes them.
+    if (E.rowSel) {
+      const { tbl, r0, r1, down } = E.rowSel;
+      if (down) a = D.pos(D.firstPara(tbl.rows[r0].cells[0].blocks), 0);
+      else {
+        const last = D.lastPara(tbl.rows[r1].cells.at(-1).blocks);
+        b = D.pos(last, D.plen(last));
+      }
+    }
+    const { blocks, text } = E.cellSel ? L.tables.copyCells(E.cellSel) : {
+      blocks: O.copyRange(a, b, { clipTables: O.containerOf(a.p) !== O.containerOf(b.p) }),
+      text: O.textRange(a, b),
+    };
+    const id = L.uid('q');
+    const html = L.htmlio ? L.htmlio.blocksToHTML(blocks, { clipboard: true, clipId: id }) : L.esc(text);
     const media = {};
-    return { blocks, text, html, media, preserved: L.preserve.clipboard(blocks) };
+    const bodies = O.copyBodies(blocks, doc());
+    return { id, blocks, text, html, media, bodies, preserved: L.preserve.clipboard({ blocks, bodies }) };
   };
   async function onPaste(e) {
     e.preventDefault();
@@ -868,19 +892,47 @@
     const cd = e.clipboardData;
     let q = null;
     try { q = cd.getData('application/x-quire'); } catch (err) { /* ignore */ }
-    if (q) { try { const o = JSON.parse(q); const blocks = o.preserved ? await L.preserve.hydrateClipboard(L.opc.remapSources(o.blocks, L.opc.import(o.preserved))) : o.blocks; E.pasteBlocks(blocks); return; } catch (err) { /* fall through */ } }
-    const files = Array.from(cd.files || []).filter((f) => /^image\//.test(f.type));
-    if (files.length && L.app && L.app.insertPictureFiles) { L.app.insertPictureFiles(files); return; }
-    const html = cd.getData('text/html');
-    const text = cd.getData('text/plain');
-    if (html && L.htmlio) {
+    return E.pasteData({ q, html: cd.getData('text/html'), text: cd.getData('text/plain'),
+      files: Array.from(cd.files || []).filter(f => /^image\//.test(f.type)) });
+  }
+  E.pasteData = async function ({ q, html, text, files = [] }) {
+    const d = doc(), sel = E.sel;
+    if (!sel) return;
+    if (q) {
+      try {
+        let payload = JSON.parse(q);
+        if (payload.preserved) {
+          payload = L.opc.remapSources({ blocks: payload.blocks, bodies: payload.bodies }, L.opc.import(payload.preserved));
+          const parts = Object.values(payload.bodies || {}).flatMap(store => Object.values(store).flatMap(body => body.blocks));
+          await L.preserve.hydrateClipboard(payload.blocks.concat(parts));
+        }
+        if (doc() === d && E.sel === sel) E.pasteBlocks(payload.blocks, { bodies: payload.bodies });
+        return;
+      } catch (err) { /* fall through to HTML or plain text */ }
+    }
+    // Clipboard.read() may omit custom formats. Reuse the rich copy only
+    // when the current HTML identifies this exact clipboard entry.
+    if (E.clip?.id && html?.includes('data-quire-clip="' + E.clip.id + '"')) {
+      E.pasteBlocks(E.clip.blocks, { bodies: E.clip.bodies }); return;
+    }
+    if (html && L.htmlio && (!files.length || /<table\b/i.test(html))) {
       const blocks = await L.htmlio.htmlToBlocks(html);
+      if (doc() !== d || E.sel !== sel) return;
       if (blocks && blocks.length) { E.pasteBlocks(blocks); return; }
     }
+    if (files.length && L.app?.insertPictureFiles) return L.app.insertPictureFiles(files);
     if (text) E.pasteText(text);
-  }
+  };
   E.pasteBlocks = function (blocks, opts) {
     if (!blocks || !blocks.length) return;
+    opts = { bodies: undefined, ...opts };
+    if (E.cellSel && blocks.some(b => b.t === 'tbl')) {
+      // The HTML importer appends a caret paragraph after a final table.
+      const grid = blocks[0].t === 'tbl' && (blocks.length === 1 ||
+        (blocks.length === 2 && blocks[1].t === 'p' && !blocks[1].runs.length));
+      if (L.tables.pasteCells(E.cellSel, grid ? blocks[0] : null, opts)) E.lastPaste = Date.now();
+      return;
+    }
     E.edit(L.N('Paste'), () => {
       const pos = E.deleteSelection();
       return O.insertBlocks(pos, blocks, opts);
@@ -888,6 +940,10 @@
     E.lastPaste = Date.now();
   };
   E.pasteText = function (text) {
+    if (E.cellSel && /[\t\r\n]/.test(text)) {
+      L.tables.pasteCells(E.cellSel, L.parseTSV(text));
+      return;
+    }
     E.edit(L.N('Paste'), () => O.insertPlain(E.deleteSelection(), text.replace(/\r\n?/g, '\n').replace(/\n$/, '')));
   };
   /* internal drag & drop of text: dragData is the text dragged from this page, until the drag ends (dropped
@@ -909,6 +965,7 @@
     const d = doc();
     if (D.cmp(d, target, a) > 0 && D.cmp(d, target, b) < 0) return false;
     const blocks = O.copyRange(a, b);
+    const options = copy ? { bodies: O.copyBodies(blocks, d) } : undefined;
     const one = D.info(d, a.p).cont === D.info(d, b.p).cont;
     E.clearObjSel();
     return E.edit(copy ? 'Drag and Drop' : L.N('Move'), () => {
@@ -926,7 +983,7 @@
         O.deleteRange(a, b);
         if (tail != null) { const p = D.info(d, b.p) ? b.p : a.p; at = D.pos(p, D.plen(p) - tail); }
       }
-      return { a: at, f: O.insertBlocks(at, blocks) };
+      return { a: at, f: O.insertBlocks(at, blocks, options) };
     });
   }
   async function onDrop(e) {
@@ -1124,6 +1181,8 @@
     const sc = LY.scroller;
     const box = document.createElement('div');
     box.className = 'obj-handles';
+    /* a right-click on a handle: the object's menu, as anywhere else on it */
+    box.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); if (L.app && L.app.contextMenu) L.app.contextMenu(ev); });
     const place = () => {
       const r = target.getBoundingClientRect(), sr = sc.getBoundingClientRect();
       box.style.left = r.left - sr.left + sc.scrollLeft + 'px';

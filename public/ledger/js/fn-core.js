@@ -38,7 +38,7 @@
       else if (typeof v === 'string') { if (!direct) return; b = C.toBool(v); if (isErr(b)) return b; }
       else return;
       n++; acc = step(acc, b);
-    });
+    }, { missingAsZero: true });   // an omitted operand is FALSE: AND(,TRUE) is FALSE
     if (err) return err;
     if (!n) return E.VALUE;
     return fin ? fin(acc) : acc;
@@ -263,6 +263,7 @@
     let R = -1, Cc = -1;
     for (let i = 0; i < list.length; i += 2) {
       const rg = list[i];
+      if (isErr(rg)) return rg;   // COUNTIF(#REF!,"A") is #REF!
       if (!(rg instanceof Ref) && !(rg instanceof Arr)) return E.VALUE;
       const rows = rg.rows, cols = rg.cols;
       if (R < 0) { R = rows; Cc = cols; } else if (rows !== R || cols !== Cc) return E.VALUE;
@@ -329,6 +330,7 @@
   /** SUMIF's sum_range takes the shape of the criteria range from its own top-left cell */
   const reshape = (sum, rg) => (sum instanceof Ref ? new Ref(sum.sheet, sum.r1, sum.c1, sum.r1 + rg.rows - 1, sum.c1 + rg.cols - 1) : sum);
   def('SUMIF', 2, 3, 'rvr', (ctx, rg, crit, sum) => {
+    if (isErr(rg)) return rg;
     if (!(rg instanceof Ref) && !(rg instanceof Arr)) return E.VALUE;
     const cs = condSet(ctx, [rg, crit]); if (isErr(cs)) return cs;
     const S = sum === MISSING ? rg : reshape(sum, rg);
@@ -345,9 +347,10 @@
     eachMatch(cs, (i, j) => { const v = valAt(S, i, j); if (typeof v === 'number') s += v; else if (isErr(v) && !err) err = v; });
     return err || s;
   }, 2), { list: true });
-  def('COUNTIF', 2, 2, 'rv', (ctx, rg, crit) => { if (!(rg instanceof Ref) && !(rg instanceof Arr)) return E.VALUE; const cs = condSet(ctx, [rg, crit]); if (isErr(cs)) return cs; let n = 0; eachMatch(cs, () => n++); return n; }, { errOk: true });
+  def('COUNTIF', 2, 2, 'rv', (ctx, rg, crit) => { if (isErr(rg)) return rg; if (!(rg instanceof Ref) && !(rg instanceof Arr)) return E.VALUE; const cs = condSet(ctx, [rg, crit]); if (isErr(cs)) return cs; let n = 0; eachMatch(cs, () => n++); return n; }, { errOk: true });
   def('COUNTIFS', 2, 254, 'r', critLift((ctx, args) => { if (args.length % 2) return E.VALUE; const cs = condSet(ctx, args); if (isErr(cs)) return cs; let n = 0; eachMatch(cs, () => n++); return n; }, 1), { list: true });
   def('AVERAGEIF', 2, 3, 'rvr', (ctx, rg, crit, avg) => {
+    if (isErr(rg)) return rg;
     if (!(rg instanceof Ref) && !(rg instanceof Arr)) return E.VALUE;
     const cs = condSet(ctx, [rg, crit]); if (isErr(cs)) return cs;
     const S = avg === MISSING ? rg : reshape(avg, rg);
@@ -377,7 +380,7 @@
   def('MINIFS', 3, 255, 'r', critLift(minmaxIfs(false), 2), { list: true });
 
   /* SUBTOTAL / AGGREGATE */
-  const SUBFN = { 1: 'AVERAGE', 2: 'COUNT', 3: 'COUNTA', 4: 'MAX', 5: 'MIN', 6: 'PRODUCT', 7: 'STDEV', 8: 'STDEVP', 9: 'SUM', 10: 'VAR', 11: 'VARP' };
+  const SUBFN = L.table({ 1: 'AVERAGE', 2: 'COUNT', 3: 'COUNTA', 4: 'MAX', 5: 'MIN', 6: 'PRODUCT', 7: 'STDEV', 8: 'STDEVP', 9: 'SUM', 10: 'VAR', 11: 'VARP' });
   def('SUBTOTAL', 2, 255, 'nr', (ctx, args) => {
     const code = trunc(args[0]);
     if (isErr(args[0])) return args[0];
@@ -414,7 +417,7 @@
       default: return C.FN[name] ? C.FN[name].impl(ctx, [new Arr([nums])]) : E.VALUE;
     }
   };
-  const AGGFN = { 1: 'AVERAGE', 2: 'COUNT', 3: 'COUNTA', 4: 'MAX', 5: 'MIN', 6: 'PRODUCT', 7: 'STDEV.S', 8: 'STDEV.P', 9: 'SUM', 10: 'VAR.S', 11: 'VAR.P', 12: 'MEDIAN', 13: 'MODE.SNGL', 14: 'LARGE', 15: 'SMALL', 16: 'PERCENTILE.INC', 17: 'QUARTILE.INC', 18: 'PERCENTILE.EXC', 19: 'QUARTILE.EXC' };
+  const AGGFN = L.table({ 1: 'AVERAGE', 2: 'COUNT', 3: 'COUNTA', 4: 'MAX', 5: 'MIN', 6: 'PRODUCT', 7: 'STDEV.S', 8: 'STDEV.P', 9: 'SUM', 10: 'VAR.S', 11: 'VAR.P', 12: 'MEDIAN', 13: 'MODE.SNGL', 14: 'LARGE', 15: 'SMALL', 16: 'PERCENTILE.INC', 17: 'QUARTILE.INC', 18: 'PERCENTILE.EXC', 19: 'QUARTILE.EXC' });
   def('AGGREGATE', 3, 255, 'nnr', (ctx, args) => {
     const code = trunc(args[0]), o = trunc(args[1]);
     if (isErr(args[0])) return args[0];
@@ -484,7 +487,7 @@
     if (!s) return 0;
     let neg = false;
     if (s[0] === '-') { neg = true; s = s.slice(1); }
-    const V = { I: 1, V: 5, X: 10, L: 50, C: 100, D: 500, M: 1000 };
+    const V = L.table({ I: 1, V: 5, X: 10, L: 50, C: 100, D: 500, M: 1000 });
     let t = 0;
     for (let i = 0; i < s.length; i++) { const a = V[s[i]], b = V[s[i + 1]]; if (!a) return E.VALUE; t += b > a ? -a : a; }
     return neg ? -t : t;
@@ -558,7 +561,7 @@
   def('MUNIT', 1, 1, 'n', (ctx, n) => { n = trunc(n); if (n < 1) return E.VALUE; return new Arr(Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i === j ? 1 : 0)))); });
 
   /* ------------------------------------------------------------------ text */
-  const W1252 = { 128: 0x20AC, 130: 0x201A, 131: 0x0192, 132: 0x201E, 133: 0x2026, 134: 0x2020, 135: 0x2021, 136: 0x02C6, 137: 0x2030, 138: 0x0160, 139: 0x2039, 140: 0x0152, 142: 0x017D, 145: 0x2018, 146: 0x2019, 147: 0x201C, 148: 0x201D, 149: 0x2022, 150: 0x2013, 151: 0x2014, 152: 0x02DC, 153: 0x2122, 154: 0x0161, 155: 0x203A, 156: 0x0153, 158: 0x017E, 159: 0x0178 };
+  const W1252 = L.table({ 128: 0x20AC, 130: 0x201A, 131: 0x0192, 132: 0x201E, 133: 0x2026, 134: 0x2020, 135: 0x2021, 136: 0x02C6, 137: 0x2030, 138: 0x0160, 139: 0x2039, 140: 0x0152, 142: 0x017D, 145: 0x2018, 146: 0x2019, 147: 0x201C, 148: 0x201D, 149: 0x2022, 150: 0x2013, 151: 0x2014, 152: 0x02DC, 153: 0x2122, 154: 0x0161, 155: 0x203A, 156: 0x0153, 158: 0x017E, 159: 0x0178 });
   const W1252R = {};
   for (const k in W1252) W1252R[W1252[k]] = +k;
   def('CHAR', 1, 1, 'n', (ctx, n) => { n = trunc(n); if (n < 1 || n > 255) return E.VALUE; return String.fromCharCode(W1252[n] || n); });
@@ -890,7 +893,7 @@
     type = trunc(opt(type, 1));
     const p = parts(v, ctx);
     if (type === 21) return isoWeek(p, ctx);
-    const startMap = { 1: 0, 17: 0, 2: 1, 11: 1, 12: 2, 13: 3, 14: 4, 15: 5, 16: 6 };
+    const startMap = L.table({ 1: 0, 17: 0, 2: 1, 11: 1, 12: 2, 13: 3, 14: 4, 15: 5, 16: 6 });
     const start = startMap[type];
     if (start === undefined) return E.NUM;
     const jan1 = Math.floor(D2S(p.y, 1, 1, ctx));
@@ -944,7 +947,7 @@
     if (w === MISSING || w === undefined) return [0, 0, 0, 0, 0, 1, 1];
     if (typeof w === 'string') { if (!/^[01]{7}$/.test(w) || w === '1111111') return E.VALUE; return w.split('').map(Number); }
     const n = trunc(C.toNum(w));
-    const map = { 1: [5, 6], 2: [6, 0], 3: [0, 1], 4: [1, 2], 5: [2, 3], 6: [3, 4], 7: [4, 5], 11: [6], 12: [0], 13: [1], 14: [2], 15: [3], 16: [4], 17: [5] };
+    const map = L.table({ 1: [5, 6], 2: [6, 0], 3: [0, 1], 4: [1, 2], 5: [2, 3], 6: [3, 4], 7: [4, 5], 11: [6], 12: [0], 13: [1], 14: [2], 15: [3], 16: [4], 17: [5] });
     if (!map[n]) return E.NUM;
     const m = [0, 0, 0, 0, 0, 0, 0];
     for (const i of map[n]) m[i] = 1;

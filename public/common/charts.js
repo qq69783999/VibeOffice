@@ -1,7 +1,7 @@
 /* VibeOffice — charts shared by Quire, Ledger and Lectern: the SVG renderer (Insert ▸ Chart, the Chart Wizard
  * preview, slide charts) and the chart data dialog.
  * Model: {kind, title, legend, cats[], series:[{name, vals[], color}], gridY, labels, fsz, axTitleX, axTitleY}.
- * Lectern's chart-draw.js adds CH.renderV2 for charts read from files ({v: 2, …}); the hooks for it are inert elsewhere.
+ * chart-read.js reads charts from files into a richer model ({v: 2, …}) that chart-draw.js draws (CH.renderV2).
  */
 (function (root) {
   'use strict';
@@ -17,7 +17,7 @@
     ['area', N('Area|chart')], ['areaStacked', N('Stacked Area')],
     ['pie', N('Pie|chart')], ['doughnut', N('Doughnut')], ['scatter', N('XY (Scatter)')],
   ];
-  /* kinds only the v2 renderer (Lectern's chart-draw.js) draws; offered when it is loaded */
+  /* kinds only the v2 renderer (chart-draw.js) draws; offered when it is loaded */
   const KINDS_V2 = CH.KINDS.slice();
   KINDS_V2.splice(5, 0, ['barPct', N('100% Stacked Bar')]);
   KINDS_V2.splice(10, 0, ['areaPct', N('100% Stacked Area')]);
@@ -31,9 +31,11 @@
   CH.src = new Map();
   CH.keep = (o) => { const id = L.uid('cs'); CH.src.set(id, o); return id; };
 
-  /** the series colour Office picks when a series has no fill of its own (c:style 1–48: grey, colourful, or one accent) */
-  CH.autoColor = function (i, n, style, design) {
-    const acc = (k) => L.model.resolveColor('accent' + k, design);
+  /** the series colour Office picks when a series has no fill of its own (c:style 1–48: grey, colourful, or one accent);
+      accent(k) gives the theme's accent k where there is no Lectern design to resolve it */
+  const OFFICE_ACCENTS = ['#4472C4', '#ED7D31', '#A5A5A5', '#FFC000', '#5B9BD5', '#70AD47'];   // Office 2013's theme
+  CH.autoColor = function (i, n, style, design, accent) {
+    const acc = (k) => (accent ? accent(k) : L.model && L.model.resolveColor ? L.model.resolveColor('accent' + k, design) : OFFICE_ACCENTS[k - 1]);
     const col = ((style || 2) - 1) % 8;
     const VAR = [[], [['lumMod', 60000]], [['lumMod', 80000], ['lumOff', 20000]], [['lumMod', 80000]], [['lumMod', 60000], ['lumOff', 40000]], [['lumMod', 50000]], [['lumMod', 70000], ['lumOff', 30000]], [['lumMod', 70000]], [['lumMod', 50000], ['lumOff', 50000]]];
     if (col === 1) return L.color.applyMods(acc((i % 6) + 1), VAR[Math.floor(i / 6) % VAR.length].map(([name, val]) => ({ name, val })));
@@ -421,6 +423,41 @@
       });
       sheet.appendChild(t);
     }
+    sheet.addEventListener('paste', e => {
+      const cell = e.target.closest('td, th'), text = e.clipboardData?.getData('text/plain');
+      if (!cell || !text || !/[\t\r\n]/.test(text)) return;
+      e.preventDefault();
+      const rows = L.parseTSV(text);
+      if (!rows.length) return;
+      let r0 = cell.parentElement.rowIndex, c0 = cell.cellIndex;
+      // A complete sheet with a blank corner includes the two label axes.
+      if (r0 === 1 && c0 === 1 && rows[0][0] === '' && rows.length === c.series.length + 1 && rows[0].length === c.cats.length + 1) {
+        r0 = c0 = 0;
+      }
+      if (r0 + rows.length > c.series.length + 1 || rows.some(row => row.length !== rows[0].length || c0 + row.length > c.cats.length + 1)) {
+        ui.msg(L.t('Select a rectangular range that fits in the chart datasheet, or add rows and columns first.'), { icon: 'warn' });
+        return;
+      }
+      // Validate the entire block before changing the preview or any series.
+      for (const [i, row] of rows.entries()) for (const [j, value] of row.entries()) {
+        if (r0 + i === 0 || c0 + j === 0) continue;
+        const n = value.trim();
+        if (n && (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(n) || !Number.isFinite(Number(n)))) {
+          ui.msg(L.t('The chart needs a number in row {0}, column {1}. Nothing was pasted.', r0 + i, c0 + j), { icon: 'warn' });
+          return;
+        }
+        row[j] = n ? Number(n) : null;
+      }
+      rows.forEach((row, i) => row.forEach((v, j) => {
+        const r = r0 + i, col = c0 + j;
+        if (r === 0) { if (col) c.cats[col - 1] = v; }
+        else if (col === 0) c.series[r - 1].name = v;
+        else c.series[r - 1].vals[col - 1] = v;
+      }));
+      const focus = [cell.parentElement.rowIndex, cell.cellIndex];
+      buildSheet(); draw();
+      sheet.querySelector('table').rows[focus[0]].cells[focus[1]].querySelector('input').select();
+    });
     const tools = h('div', { class: 'ds-tools' },
       ui.button('Add Column', () => { c.cats.push('Col ' + (c.cats.length + 1)); c.series.forEach((sr) => sr.vals.push(0)); buildSheet(); draw(); }),
       ui.button('Delete Column', () => { if (c.cats.length > 1) { c.cats.pop(); c.series.forEach((sr) => sr.vals.pop()); buildSheet(); draw(); } }),

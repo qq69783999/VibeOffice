@@ -24,7 +24,7 @@
   /* colour menus offer the design's theme colours first */
   ui.currentDesign = () => (L.ed && L.ed.slide && L.pres ? M.design(L.pres, L.ed.slide()) : null);
   ui.schemeColors = (design) => M.schemeRow(design).map((sc) => {
-    const slot = M.SCHEME_SLOTS.find((x) => x[0] === ({ bg1: 'lt1', tx1: 'dk1', bg2: 'lt2', tx2: 'dk2' }[sc.ref] || sc.ref));
+    const slot = M.SCHEME_SLOTS.find((x) => x[0] === ({ __proto__: null, bg1: 'lt1', tx1: 'dk1', bg2: 'lt2', tx2: 'dk2' }[sc.ref] || sc.ref));
     return { ref: sc.ref, hex: sc.hex, tip: slot ? slot[1] : sc.ref };
   });
   /* PowerPoint's Font Size list (Grow / Shrink Font step through it) */
@@ -32,7 +32,7 @@
 
   const DEFAULT_OPTS = {
     startupPane: true, layoutPaneOnNew: true, paneFollows: true, statusBar: true, ruler: false, showPopup: true, showPopbar: true, endBlack: true,
-    smartQuotes: true, autocorrect: true, capSentence: true, spell: true, autoPreview: true, gray: false, bw: false, outlinePlain: false, alignToSlide: false,
+    smartQuotes: true, autocorrect: true, twoCaps: true, acReplace: true, capSentence: true, spell: true, autoPreview: true, gray: false, bw: false, outlinePlain: false, alignToSlide: false,
     toolbars: { standard: true, formatting: true, drawing: true, outlining: false, picture: 'auto', tables: 'auto', wordart: 'auto', diagram: 'auto' },
     grid: { show: false, snap: true, size: 6 }, leftW: 196, notesH: 92, leftOpen: true, taskOpen: true,
   };
@@ -50,7 +50,7 @@
     A.opts = L.deepMerge(L.clone(DEFAULT_OPTS), o || {});
     E.grid = Object.assign(E.grid, A.opts.grid);
   };
-  A.saveOpts = () => { A.opts.grid = { show: E.grid.show, snap: E.grid.snap, size: E.grid.size }; L.store.set('opts', A.opts); };
+  A.saveOpts = () => { A.opts.grid = { show: E.grid.show, snap: E.grid.snap, size: E.grid.size, guides: E.grid.guides }; L.store.set('opts', A.opts); };
   A.applyOpts = () => {
     L.$('#statusbar').hidden = !A.opts.statusBar;
     A.updateToolbars();
@@ -62,13 +62,13 @@
   function buildMenus() {
     const autoShapeSub = (group) => ({ custom: (close) => shapeGrid(L.geom.MENU[group], close) });
     const menus = [
-      { label: '&File', items: () => ['new', 'open', 'close', '-', 'save', 'saveAs', 'saveWeb', '-', 'pageSetup', 'printPreview', 'print', '-', 'properties', ...(L.file.native() ? ['versions'] : []), ...((r) => (r.length ? ['-', ...r] : []))(window.VO ? VO.recentMenuItems(4) : []), '-', 'exitApp'] },
+      { label: '&File', items: () => ['new', 'open', 'close', '-', 'save', 'saveAs', 'saveWeb', '-', 'pageSetup', 'printPreview', 'print', 'exportPDF', 'castTV', '-', 'properties', ...(L.file.versions() ? ['versions'] : []), ...((r) => (r.length ? ['-', ...r] : []))(window.VO ? VO.recentMenuItems(4) : []), '-', 'exitApp'] },
       { label: '&Edit', items: ['undo', 'redo', '-', 'cut', 'copy', 'officeClipboard', 'paste', 'pasteSpecial', '-', 'clear', 'selectAll', 'duplicate', 'deleteSlide', '-', 'find', 'replace'] },
       {
         label: '&View', items: () => ['viewNormal', 'viewSorter', 'showFromStart', 'viewNotes', '-',
           { label: '&Master', sub: ['viewMaster'] },
           { label: 'Co&lor/Grayscale', sub: ['viewColor', 'viewGray', 'viewBW'] }, '-',
-          'taskPane', 'slidesPane', { label: '&Toolbars', sub: ['tb_standard', 'tb_formatting', 'tb_drawing', 'tb_outlining', 'tb_picture', 'tb_tables', 'tb_wordart'] }, 'ruler', 'gridGuides', '-', 'headerFooter', '-', 'zoomDlg'],
+          'taskPane', 'slidesPane', { label: '&Toolbars', sub: ['tb_standard', 'tb_formatting', 'tb_drawing', 'tb_outlining', 'tb_picture', 'tb_tables', 'tb_wordart', '-', 'customize'] }, 'ruler', 'gridGuides', '-', 'headerFooter', '-', 'zoomDlg'],
       },
       {
         label: '&Insert', items: ['newSlide', 'duplicateSlide', '-', 'insertSlideNumber', 'insertDateTime', 'insertSymbol', '-', 'slidesFromFiles', 'slidesFromOutline', '-',
@@ -76,14 +76,14 @@
           'insertDiagram', 'textBox', 'insertMedia', 'insertChart', 'insertTable', '-', 'hyperlink'],
       },
       { label: 'F&ormat', items: ['fontDlg', 'bulletsDlg', { label: '&Alignment', sub: ['alignLeft', 'alignCenter', 'alignRight', 'justify'] }, 'lineSpacing', 'changeCase', 'replaceFonts', '-', 'slideDesign', 'slideLayout', 'background', '-', 'formatObject'] },
-      { label: '&Tools', items: ['spelling', '-', 'autocorrectDlg', '-', 'optionsDlg'] },
+      { label: '&Tools', items: ['spelling', '-', 'autocorrectDlg', 'customize', 'optionsDlg'] },
       {
-        label: 'Sli&de Show', items: () => ['showFromStart', 'setupShow', 'rehearse', '-',
+        label: 'Sli&de Show', items: () => ['showFromStart', 'castTV', 'setupShow', 'rehearse', '-',
           { label: 'Act&ion Buttons', sub: [{ custom: (close) => shapeGrid(L.geom.MENU['Action Buttons'], close) }] }, 'actionSettings', '-',
           'animSchemes', 'customAnim', 'transitionPane', '-', 'hideSlide'],
       },
       { label: '&Window', items: () => [{ label: '&1 ' + A.fileName.replace(/&/g, '&&'), raw: true, checked: () => true, run: () => {} }] },
-      { label: '&Help|menu bar', items: ['help', 'showAssistant', '-', 'gettingStarted', '-', 'about'] },
+      { label: '&Help|menu bar', items: ['help', 'showAssistant', '-', 'gettingStarted', 'keyboardHelp', '-', 'about'] },
     ];
     void autoShapeSub;
     const row = L.$('#menurow');
@@ -106,7 +106,7 @@
     ui.openMenu([
       { label: '&Lines', icon: 'line', sub: ['drawLine', 'drawArrow', 'drawDblArrow', 'drawCurve', 'drawFreeform', 'drawScribble'] },
       { label: 'Co&nnectors', icon: 'elbow', sub: [{ label: 'Straight Connector', icon: 'line', run: () => E.setTool({ kind: 'line', geom: 'straightConnector1' }) }, 'drawElbow', 'drawCurvedConn', { label: 'Elbow Arrow Connector', icon: 'elbow', run: () => E.setTool({ kind: 'line', geom: 'bentConnector3', arrows: 'end' }) }] },
-      ...[['Basic Shapes', '&Basic Shapes'], ['Block Arrows', '&Block Arrows'], ['Flowchart', '&Flowchart'], ['Stars and Banners', '&Stars and Banners'], ['Callouts', '&Callouts'], ['Action Buttons', '&Action Buttons']].map(([g, label]) => ({ label, icon: { 'Basic Shapes': 'autoshapes', 'Block Arrows': 'arrowStyle', Flowchart: 'diagram', 'Stars and Banners': 'animation', Callouts: 'comment', 'Action Buttons': 'actionSettings' }[g], sub: [{ custom: (close) => shapeGrid(L.geom.MENU[g], close) }] })),
+      ...[['Basic Shapes', '&Basic Shapes'], ['Block Arrows', '&Block Arrows'], ['Flowchart', '&Flowchart'], ['Stars and Banners', '&Stars and Banners'], ['Callouts', '&Callouts'], ['Action Buttons', '&Action Buttons']].map(([g, label]) => ({ label, icon: { __proto__: null, 'Basic Shapes': 'autoshapes', 'Block Arrows': 'arrowStyle', Flowchart: 'diagram', 'Stars and Banners': 'animation', Callouts: 'comment', 'Action Buttons': 'actionSettings' }[g], sub: [{ custom: (close) => shapeGrid(L.geom.MENU[g], close) }] })),
       '-', { label: '&More AutoShapes...', icon: 'clipart', run: () => L.panes.task.show('clipart') },
     ], { left: r.left, bottom: r.bottom }, { selectFirst: !at });
   }
@@ -195,8 +195,8 @@
     const host = L.$('#toolbars');
     const fontCombo = A.parts.font(), sizeCombo = A.parts.size(), zoomCombo = A.parts.zoom();
     A.toolbarsEl = {
-      standard: ui.toolbar('standard', 'Standard', ['new', 'open', 'save', '|', 'print', 'printPreview', 'spelling', '|', 'cut', 'copy', 'paste', 'painter', '|', 'undo', 'redo', '|', 'insertChart', 'insertTable', ui.tbButton('tb_tables', { icon: 'tablesBorders' }), 'hyperlink', '|', 'expandAll', 'showFormatting', 'showGrid', ui.tbSplit('viewGray', (r) => ui.openMenu(['viewColor', 'viewGray', 'viewBW'], r)), zoomCombo, 'help']),
-      formatting: ui.toolbar('formatting', 'Formatting', [fontCombo, sizeCombo, 'bold', 'italic', 'underline', 'shadowText', '|', 'alignLeft', 'alignCenter', 'alignRight', '|', 'numbering', 'bullets', '|', 'growFont', 'shrinkFont', '|', 'promote', 'demote', '|', ui.tbSplit('fontColor', colorDD('font')), '|', ui.tbButton('slideDesign', { label: 'Design' }), ui.tbButton('newSlide', { label: 'New Slide' })]),
+      standard: ui.toolbar('standard', 'Standard', ['new', 'open', 'save', '|', 'print', 'printPreview', 'castTV', 'spelling', '|', 'cut', 'copy', 'paste', 'painter', '|', ui.tbSplit('undo', (r) => A.historyMenu(r, 'undo')), ui.tbSplit('redo', (r) => A.historyMenu(r, 'redo')), '|', 'insertChart', 'insertTable', ui.tbButton('tb_tables', { icon: 'tablesBorders' }), 'hyperlink', '|', 'expandAll', 'showFormatting', 'showGrid', ui.tbSplit('viewGray', (r) => ui.openMenu(['viewColor', 'viewGray', 'viewBW'], r)), '|', zoomCombo, '|', 'help']),
+      formatting: ui.toolbar('formatting', 'Formatting', [fontCombo, sizeCombo, '|', 'bold', 'italic', 'underline', 'shadowText', '|', 'alignLeft', 'alignCenter', 'alignRight', '|', 'numbering', 'bullets', '|', 'growFont', 'shrinkFont', '|', 'promote', 'demote', '|', ui.tbSplit('fontColor', colorDD('font')), '|', ui.tbButton('slideDesign', { label: 'Design' }), ui.tbButton('newSlide', { label: 'New Slide' })]),
       outlining: ui.toolbar('outlining', 'Outlining', ['promote', 'demote', 'moveParaUp', 'moveParaDown', '|', 'summarySlide', 'showFormatting']),
       picture: ui.toolbar('picture', 'Picture', ['insertPicture', ui.tbDrop('', 'colorPic', A.menus.picColor, 'Color'), 'picMoreContrast', 'picLessContrast', 'picMoreBright', 'picLessBright', '|', 'picCrop', 'rotateLeft', ui.tbDrop('', 'lineStyle', lineStyleMenu, 'Line Style'), '|', ui.tbButton('formatObject', { icon: 'formatPicture' }), 'picTransparent', 'picReset']),
       tables: ui.toolbar('tables', 'Tables and Borders', [ui.tbDrop('', 'dashStyle', (r) => ui.openMenu([{ custom: (close) => listPanel(L.dlg.DASHES.map(([k, n]) => ({ html: lineSVG(2, (L.render.dashArray(k, 2) || '').replace(/,/g, ' ')), label: n, run: () => { A.tblBorder.dash = k; } })), close) }], r), 'Border Style'),
@@ -205,7 +205,7 @@
         ui.tbDrop('', 'bordersAll', A.menus.tableBorders, 'Borders'),
         ui.tbDrop('', 'fillColor', A.menus.tableFill, 'Fill Color'),
         '|', ui.tbDrop('Table', null, (r) => ui.openMenu(['insertTable', '-', 'colLeft', 'colRight', 'rowAbove', 'rowBelow', '-', 'deleteCols', 'deleteRows', '-', 'mergeCells', 'splitCell', '-', 'selectTable', '-', 'tableBordersFill'], r), 'Table'),
-        'mergeCells', 'splitCell', '|', 'cellTop', 'cellMiddle', 'cellBottom', '|', 'distRows', 'distCols']),
+        'mergeCells', 'splitCell', '|', 'cellTop', 'cellMiddle', 'cellBottom', ui.tbDrop('', 'textDir', (r) => ui.openMenu(['cellHorz', 'cellVert', 'cellVert270', 'cellStacked'], r), 'Text Direction'), '|', 'distRows', 'distCols']),
       wordart: ui.toolbar('wordart', 'LettersArt', ['insertWordArt', ui.tbButton('wordartEdit', { label: 'Edit Text...' }), 'wordartGallery', ui.tbButton('formatObject', { icon: 'formatPicture' }),
         ui.tbDrop('', 'waShape', A.menus.waShape, 'LettersArt Shape'),
         'waSameHeight', 'waVertical',
@@ -221,8 +221,9 @@
     A.toolbarsEl.diagram = ui.toolbar('diagram', 'Diagram', [ui.tbSplit('diagramAddShape', (r) => ui.openMenu(['diagramAddAfter', 'diagramAddBefore', 'diagramAddAbove', 'diagramAddBelow'], r)), 'diagramPromote', 'diagramDemote', 'diagramMoveUp', 'diagramMoveDown', '|',
       ui.tbDrop('&Layout', 'layout', (r) => DGM().layoutMenu(r), 'Change Layout'), ui.tbDrop('', 'colorPic', (r) => DGM().colorsMenu(r), 'Change Colors'), ui.tbDrop('', 'themes', (r) => DGM().styleMenu(r), 'IntelliArt Styles'), '|', 'diagramTextPane', 'diagramReset', 'diagramToShapes']);
     const row3 = h('div', { class: 'tb-row' }, A.toolbarsEl.picture, A.toolbarsEl.tables, A.toolbarsEl.wordart, A.toolbarsEl.diagram, A.toolbarsEl.master, A.toolbarsEl.sorter);
-    host.append(row1, row2, row3);
+    host.append(h('div', { class: 'tb-pair' }, row1, row2), row3);
     A.tbRows = [row1, row2, row3];
+    ui.toolbarPrefs(A.opts);
     /* drawing toolbar */
     const asBtn = ui.tbDrop('A&utoShapes', null, (r) => openAutoShapes(r), 'AutoShapes');
     asBtn.setAttribute('data-as', '1');
@@ -230,9 +231,6 @@
       ui.tbSplit('fillColor', colorDD('fill')), ui.tbSplit('lineColor', colorDD('line')), ui.tbSplit('fontColor', colorDD('font')), '|',
       ui.tbDrop('', 'lineStyle', lineStyleMenu, 'Line Style'), ui.tbDrop('', 'dashStyle', dashMenu, 'Dash Style'), ui.tbDrop('', 'arrowStyle', arrowMenu, 'Arrow Style'), ui.tbDrop('', 'shadowStyle', shadowMenu, 'Shadow Style')]);
     L.$('#drawrow').appendChild(A.toolbarsEl.drawing);
-    /* view buttons */
-    const vb = L.$('#viewbar');
-    vb.append(ui.tbButton('viewNormal'), ui.tbButton('viewSorter'), ui.tbButton('showFromCurrent'));
   }
   A.tblBorder = { c: 'tx1', w: 1, dash: 'solid' };
   let tsCache = null, tsTick = 0;
@@ -277,13 +275,14 @@
     const sb = L.$('#statusbar');
     A.sbSlide = h('div', { class: 'sb-cell fit', 'aria-live': 'polite' });
     A.sbMsg = h('div', { class: 'sb-cell grow' });
-    A.sbDesign = h('div', { class: 'sb-cell fit' });
+    A.sbDesign = h('div', { class: 'sb-cell fit opt' });
     A.sbLang = h('div', { class: 'sb-cell fit', text: 'English (U.S.)' });
-    const zr = h('input', { type: 'range', min: 10, max: 400, value: 100, id: 'sb-zoom', 'aria-label': 'Zoom' });
-    zr.addEventListener('input', () => E.setZoom(zr.value / 100));
-    A.sbZoom = h('div', { class: 'sb-cell fit sb-zoom' }, h('span', { text: '100%' }), zr);
-    sb.append(A.sbSlide, A.sbDesign, A.sbMsg, A.sbLang, A.sbZoom);
-    L.bus.on('zoom', () => { A.sbZoom.firstChild.textContent = E.zoomPct() + '%'; zr.value = E.zoomPct(); ui.refresh(); });
+    // the view buttons and the zoom slider (ui.js), as in the other apps; the slider works on the slide area, so it is
+    // greyed out in Slide Sorter, Notes Page and Print Preview
+    const zoom = ui.zoomSlider({ min: 10, max: 400, value: () => E.zoomPct(), set: (p) => E.setZoom(p / 100), dialog: 'zoomDlg', fit: 'zoomFit',
+      enabled: () => A.view === 'normal' || A.view === 'master' });
+    sb.append(A.sbSlide, A.sbDesign, A.sbMsg, A.sbLang, h('div', { class: 'sb-right' }, ui.statusGroup(['viewNormal', 'viewSorter', 'showFromCurrent']), zoom, ui.paneToggle('taskPane')));
+    L.bus.on('zoom', () => ui.refresh());
   }
   A.status = (msg) => { if (!A.sbMsg) return; A.sbMsg.textContent = L.t(msg); clearTimeout(statusTimer); statusTimer = setTimeout(() => { A.sbMsg.textContent = ''; }, 3000); };
   A.updateStatus = function () {
@@ -345,7 +344,8 @@
   /* ================= presentation lifecycle ================= */
   A.loadPres = function (pres, name, opts) {
     if (TE.active()) TE.detach(true);
-    L.pres = pres;
+    cutSlides = new WeakSet();
+    L.pres = M.revive(pres);
     L.hist.clear();
     E.idx = 0; E.sel = []; E.tool = null; E.view = 'normal'; E.masterSlide = null;
     A.slideSel = new Set([0]);
@@ -398,13 +398,12 @@
   };
   A.openDialog = async function () {
     if (window.VO && VO.oneDocument) return VO.openDialog();
-    const files = await L.pickFiles('.pptx,.ppsx,.potx,.pptm,.potm,.ppsm,.txt,application/vnd.openxmlformats-officedocument.presentationml.presentation');
+    const files = await L.pickFiles('.pptx,.ppsx,.potx,.pptm,.potm,.ppsm,.ppt,.pps,.pot,.txt,application/vnd.openxmlformats-officedocument.presentationml.presentation');
     if (files[0]) A.openFile(files[0]);
   };
   A.openFile = async function (file) {
     if (window.VO && await VO.elsewhere(file)) return;   // the desktop app: a window of its own
     if (/\.txt$/i.test(file.name)) { if (!(await confirmDiscard())) return; const text = await L.readAsText(file); const pres = M.newPresentation(Object.assign({ design: 'default', empty: true }, A.newSize())); A.loadPres(pres, file.name.replace(/\.txt$/i, '')); A.outlineToSlides(text, 0); return; }
-    if (/\.ppt$/i.test(file.name)) { ui.msg(L.t('{0} is in the older binary PowerPoint 97–2003 format. Open it in PowerPoint, Keynote, Google Slides or LibreOffice and save it as .pptx, then open the .pptx here.', file.name), { icon: 'warn' }); return; }
     if (!(await confirmDiscard())) return;
     ui.busy(true, L.t('Opening {0}...', file.name));
     try {
@@ -412,7 +411,7 @@
       const progress = (i, n) => ui.busy(true, L.t('Opening {0}... (slide {1} of {2})', file.name, i, n));
       let pres = null, password, wrong = false;
       for (;;) {
-        try { pres = await L.pptx.read(buf, { progress, password }); break; } catch (e) {
+        try { pres = await L.pptx.read(buf, { progress, password, name: file.name }); break; } catch (e) {
           if (!(e && (e.code === 'password' || e.code === 'badpassword'))) throw e;
           /* a password to open: ask for it, as PowerPoint does */
           ui.busy(false);
@@ -423,18 +422,22 @@
         }
       }
       if (!pres.slides.length) pres.slides.push(M.newSlide(pres, 'title', Object.keys(pres.designs)[0]));
-      A.loadPres(pres, file.name.replace(/\.(pptx|ppsx|potx|pptm|ppsm|potm)$/i, ''), { saved: true });
+      /* a converted 97-2003 file is saved under a new .pptx name, as PowerPoint converts it */
+      A.loadPres(pres, file.name.replace(/\.(pptx|ppsx|potx|pptm|ppsm|potm|ppt|pps|pot)$/i, ''), { saved: !pres.converted });
       A.fileType = pres.ooxmlFormat || 'pptx';
       if (window.VO) VO.opened(file, L.pres);
       ui.busy(false);
+      const note = pres.converted && L.legacyImport.notice(pres.converted, file.name);
+      if (note) await ui.msg(note, { icon: 'warn' });
       if (pres.repaired) {
         const lost = pres.repaired.parts.filter((p) => /slides\/slide\d+\.xml$/.test(p)).length;
         ui.msg(L.t('{0} found a problem with content in {1} and repaired the presentation.', L.APP, file.name) + '\n' + (lost > 1 ? L.t('{0} slides could not be recovered.', lost) : lost ? L.t('1 slide could not be recovered.') : L.t('Check the slides before you save over the original.')), { icon: 'warn' });
-      } else if (/\.pps[xm]$/i.test(file.name)) L.show.start({ from: 0 });
+      } else if (/\.pps[xm]?$/i.test(file.name)) L.show.start();
     } catch (e) {
       ui.busy(false);
       console.error(e);
       if (e && e.code === 'ole') ui.msg(L.t(e.message), { icon: 'warn' });
+      else if (e && e.code === 'legacy') ui.msg(L.t("{0} can't open {1}. {2}", L.APP, file.name, e.message), { icon: 'error' });
       else ui.msg(L.t('{0} can\'t read {1}. {2}\nMake sure the file is a PowerPoint 2007 or later presentation (.pptx).', L.APP, file.name, e && e.message ? L.t(e.message) : ''), { icon: 'error' });
     }
   };
@@ -467,8 +470,8 @@
   A.exportAs = async function (type, name, how) {
     name = name || A.fileName;
     if (TE.active()) TE.sync();
-    const pres = L.pres, before = window.VO ? VO.changeCount(pres) : 0;
     if (L.panes.left.tab === 'outline') L.panes.left.commitOutline();
+    const pres = L.pres, before = PRES_TYPE.test(type) ? L.hist.savePoint() : null;
     ui.busy(true, 'Saving...');
     try {
       let blob, ext = type;
@@ -487,7 +490,12 @@
       if (r === 'saved') L.opc.acknowledge(L.pres, losses);
       /* the presentation's own file now: on the web any save of a presentation type; the desktop app's Save, or a Save As it bound */
       const own = !L.file.native() || how === 'save' || w.bound;
-      if (r === 'saved' && own && PRES_TYPE.test(type)) { A.fileName = name; A.fileType = type; A.saved = true; A.updateTitle(); L.hist.dirty = !!window.VO && VO.changeCount(pres) !== before; A.status(L.t('Saved {0}', `${name}.${ext}`)); if (window.VO) VO.saved(`${name}.${ext}`, blob, L.pres); }
+      if (r === 'saved' && own && PRES_TYPE.test(type) && L.pres === pres) {
+        A.fileName = name; A.fileType = type; A.saved = true; A.updateTitle();
+        L.hist.markSaved(before);
+        A.status(L.t('Saved {0}', `${name}.${ext}`));
+        if (window.VO) VO.saved(`${name}.${ext}`, blob, L.pres);
+      }
       return r;
     } catch (e) {
       ui.busy(false);
@@ -522,11 +530,16 @@
   }
   function inlineMedia(html, map) { for (const [u, d] of map) html = html.split(u).join(d); return html; }
   /** Rasterize a detached DOM element (laid out at w×h CSS px) into a canvas `scale` times larger. */
-  A.rasterize = async function (el, w, hh, scale, opts) {
+  async function pageSVG(el, w, hh, opts) {
     const map = (opts && opts.map) || await mediaDataMap();
     const xhtml = inlineMedia(new XMLSerializer().serializeToString(el), map);
-    const css = (opts && opts.css) || slideCSS(opts && opts.extraCSS);
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${hh}"><foreignObject x="0" y="0" width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="position:relative;width:${w}px;height:${hh}px;font:11px Arial,Arimo,sans-serif"><style>${css.replace(/</g, '\\3c ')}</style>${xhtml}</div></foreignObject></svg>`;
+    let css = (opts && opts.css) || slideCSS(opts && opts.extraCSS);
+    const fonts = opts?.fonts ?? await L.embedFonts(xhtml + css + ' Arimo');
+    css = fonts + '\n' + css;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${hh}"><foreignObject x="0" y="0" width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="position:relative;width:${w}px;height:${hh}px;font:11px Arial,Arimo,sans-serif"><style>${css.replace(/</g, '\\3c ')}</style>${xhtml}</div></foreignObject></svg>`;
+  }
+  A.rasterize = async function (el, w, hh, scale, opts) {
+    const svg = await pageSVG(el, w, hh, opts);
     const img = await L.loadImage('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg));
     const c = document.createElement('canvas');
     c.width = Math.round(w * scale); c.height = Math.round(hh * scale);
@@ -547,43 +560,120 @@
   /** PDF of the slides (one slide per page, page = slide size) or of the print-preview pages. */
   A.buildPDF = async function (source) {
     const pages = [];
+    const pdf = await L.pdfModule(true);
+    const text = new Map(), links = new Map(), destinations = new Map(), outline = [];
+    const slidesById = new Map(L.pres.slides.map(s => [String(s.id), s]));
+    const navigationSlides = L.pres.slides.filter(s => !s.hidden || (source === 'preview' && A.printOpts.hidden));
+    const addDestination = (slide, page, top) => {
+      if (!slide || destinations.has(String(slide.id))) return;
+      destinations.set(String(slide.id), { page, top });
+      const title = M.slideTitle(slide);
+      if (title) outline.push({ title, page, top, level: 1 });
+    };
+    const resolveLink = (el) => {
+      const slide = slidesById.get(el.closest('[data-slide]')?.dataset.slide);
+      let link;
+      if (el.dataset.link) {
+        try { link = JSON.parse(el.dataset.link); } catch (e) { return null; }
+      } else if (slide && el.dataset.sid) link = M.shapeById(slide, el.dataset.sid)?.link;
+      if (link?.url) return { url: link.url };
+      if (link?.slide != null) return destinations.get(String(link.slide));
+      if (slide && link?.action) {
+        const current = navigationSlides.indexOf(slide), last = navigationSlides.length - 1;
+        const index = { __proto__: null, first: 0, last, next: Math.min(last, current + 1), prev: Math.max(0, current - 1) }[link.action];
+        // PowerPoint and LibreOffice omit last-viewed/end-show actions from PDFs.
+        if (index !== undefined) return destinations.get(String(navigationSlides[index]?.id));
+      }
+      return null;
+    };
+    const collectLinks = (el, scale) => pdf.collectLinks(el, scale, resolveLink,
+      { transforms: true, selector: '[data-link],[data-sid]' });
     const map = await mediaDataMap();
-    const jpeg = async (c) => new Uint8Array(await (await canvasBlob(c, 'image/jpeg', 0.92)).arrayBuffer());
     if (source === 'preview') {
       const els = L.$$('.pv-page', L.panes.preview.scroll);
       const css = slideCSS(true);
-      let n = 0;
-      for (const p of els) {
-        ui.busy(true, L.t('Creating PDF... (page {0} of {1})', ++n, els.length));
+      const fonts = await L.embedFonts(els.map((p) => p.outerHTML).join('') + css + ' Arimo');
+      await document.fonts.ready;
+      const o = A.printOpts;
+      const shown = L.pres.slides.filter((s, i) => (o.hidden || !s.hidden) && (!o.range || o.range.includes(i)));
+      let titleIndex = 0;
+      for (const [page, el] of els.entries()) {
+        const origin = el.getBoundingClientRect(), scale = (el.offsetHeight > el.offsetWidth ? 612 : 792) / el.offsetWidth;
+        const targets = o.what === 'outline' ? [...el.querySelectorAll('.pv-text')]
+          .filter(node => node.style.fontWeight === 'bold') : el.querySelectorAll('[data-slide]');
+        for (const node of targets) {
+          const slide = o.what === 'outline' ? shown[titleIndex++] : slidesById.get(node.dataset.slide);
+          addDestination(slide, page, Math.max(0, (node.getBoundingClientRect().top - origin.top) * scale));
+        }
+      }
+      const prepare = async (p) => {
         const w = p.offsetWidth, hh = p.offsetHeight;
         const clone = p.cloneNode(true);
         clone.style.margin = '0'; clone.style.boxShadow = 'none'; clone.style.position = 'relative';
         const portrait = hh > w;
+        const pw = portrait ? 612 : 792;
+        await document.fonts.ready;
+        text.set(p, pdf.collectDOM(p, pw / w, { transforms: true }));
+        links.set(p, collectLinks(p, pw / w));
+        const scale = L.pdfScale(w, hh, (pw / w) * L.PDF_DPI / 72);
+        return { svg: await pageSVG(clone, w, hh, { map, css, fonts: '' }), w, h: hh, scale };
+      };
+      for await (const { canvas: c, page: p, index } of pdf.pictures(els, prepare, fonts)) {
+        ui.busy(true, L.t('Creating PDF... (page {0} of {1})', index + 1, els.length));
+        const portrait = p.offsetHeight > p.offsetWidth;
         const pw = portrait ? 612 : 792, ph = portrait ? 792 : 612;
-        const c = await A.rasterize(clone, w, hh, (pw * 2.5) / w, { map, css });
-        pages.push({ jpeg: await jpeg(c), iw: c.width, ih: c.height, pw, ph });
+        pages.push({ jpeg: pdf.jpeg(c), iw: c.width, ih: c.height, pw, ph,
+          lines: text.get(p), links: links.get(p) });
+        text.delete(p);
+        links.delete(p);
       }
     } else {
       const slides = L.pres.slides.filter((s) => !s.hidden);
-      let n = 0;
-      for (const s of slides) {
-        ui.busy(true, L.t('Creating PDF... (slide {0} of {1})', ++n, slides.length));
-        const c = await A.slideCanvas(s, Math.round(L.pres.W * 2.5), map);
-        pages.push({ jpeg: await jpeg(c), iw: c.width, ih: c.height, pw: L.pres.W, ph: L.pres.H });
+      slides.forEach((slide, page) => addDestination(slide, page, 0));
+      const elements = slides.map((s) => L.render.slide(L.pres, s, { mode: 'thumb', index: L.pres.slides.indexOf(s) }));
+      const css = slideCSS();
+      const fonts = await L.embedFonts(elements.map((el) => el.outerHTML).join('') + css + ' Arimo');
+      const scale = L.pdfScale(L.pres.W, L.pres.H, L.PDF_DPI / 72);
+      const prepare = async (el) => {
+        // Match pageSVG's font context. A detached slide has no measurable text ranges.
+        const host = document.createElement('div');
+        host.style.cssText = 'position:fixed;left:-100000px;top:0;pointer-events:none;font:11px Arial,Arimo,sans-serif';
+        host.inert = true;
+        host.append(el);
+        document.body.append(host);
+        try {
+          el.getBoundingClientRect(); // Begin font loading for text not present on the current slide.
+          await document.fonts.ready;
+          text.set(el, pdf.collectDOM(el, 1, { transforms: true }));
+          links.set(el, collectLinks(el, 1));
+        } finally {
+          el.remove();
+          host.remove();
+        }
+        return { svg: await pageSVG(el, L.pres.W, L.pres.H, { map, css, fonts: '' }),
+          w: L.pres.W, h: L.pres.H, scale };
+      };
+      for await (const { canvas: c, page: el, index } of pdf.pictures(elements, prepare, fonts)) {
+        ui.busy(true, L.t('Creating PDF... (slide {0} of {1})', index + 1, slides.length));
+        pages.push({ jpeg: pdf.jpeg(c), iw: c.width, ih: c.height, pw: L.pres.W, ph: L.pres.H,
+          lines: text.get(el), links: links.get(el) });
+        text.delete(el);
+        links.delete(el);
       }
     }
-    return L.buildPDF(pages, { title: L.pres.props.title || A.fileName, author: L.pres.props.author || '' });
+    return L.buildPDF(pages, { title: L.pres.props.title || A.fileName, author: L.pres.props.author || '',
+      lang: pdf.language(L.pres.lang), outline });
   };
   A.previewPDF = async function () {
     ui.busy(true, 'Creating PDF...');
-    try { const blob = await A.buildPDF('preview'); ui.busy(false); await L.saveFile(`${A.fileName} (${{ slides: 'Slides', handouts: 'Handouts', notes: 'Notes', outline: 'Outline' }[A.printOpts.what] || 'Print'}).pdf`, blob); }
+    try { const blob = await A.buildPDF('preview'); ui.busy(false); await L.saveFile(`${A.fileName} (${{ __proto__: null, slides: 'Slides', handouts: 'Handouts', notes: 'Notes', outline: 'Outline' }[A.printOpts.what] || 'Print'}).pdf`, blob); }
     catch (e) { ui.busy(false); console.error(e); ui.msg(L.t('The PDF could not be created: {0}', e.message || e), { icon: 'error' }); }
   };
   A.buildWebPage = async function () {
     const pres = L.pres;
     const map = await mediaDataMap();
     const slides = pres.slides.filter((s) => !s.hidden).map((s) => inlineMedia(new XMLSerializer().serializeToString(L.render.slide(pres, s, { mode: 'thumb', index: pres.slides.indexOf(s) })), map));
-    const notes = pres.slides.filter((s) => !s.hidden).map((s) => s.notes || '');
+    const notes = pres.slides.filter((s) => !s.hidden).map((s) => T.displayNotes(s.notes));
     const title = L.esc(pres.props.title || A.fileName);
     const fonts = await L.embedFonts(slides.join(''));   // the stand-ins the slides name, inside the page
     /* the page's data as script text: JSON with every < escaped, so no note or slide can end the <script> */
@@ -602,6 +692,7 @@ addEventListener('resize',fit);fit();show(0);`;
   };
 
   /* ================= history ================= */
+  A.historyMenu = (r, kind) => ui.historyMenu(r, kind, L.hist[kind].map((e) => e.label).reverse());
   A.undo = () => { if (TE.active()) TE.sync(); if (L.hist.doUndo()) afterHistory(); };
   A.redo = () => { if (TE.active()) TE.sync(); if (L.hist.doRedo()) afterHistory(); };
   function afterHistory() {
@@ -610,7 +701,6 @@ addEventListener('resize',fit);fit();show(0);`;
   L.bus.on('history', (entry) => {
     if (E.view === 'master') E.buildMaster();
     E.restoreSel(entry.sel);
-    A.slideSel = new Set([E.idx]);
     L.bus.emit('slides-changed');
   });
 
@@ -648,8 +738,7 @@ addEventListener('resize',fit);fit();show(0);`;
     const copies = idxs.map((i) => M.dupSlide(L.pres.slides[i]));
     const at = Math.max(...idxs) + 1;
     M.insertSlides(L.pres, at, copies);
-    A.slideSel = new Set(copies.map((_, k) => at + k));
-    E.goto(at, { force: true });
+    E.goto(at, { selection: new Set(copies.map((_, k) => at + k)) });
     L.bus.emit('slides-changed');
   };
   A.deleteSlides = function () {
@@ -718,11 +807,11 @@ addEventListener('resize',fit);fit();show(0);`;
     L.hist.push('Color Scheme');
     const targets = all ? L.pres.slides : A.selectedSlides();
     const ids = new Set(targets.map((s) => s.design));
-    if (all) for (const id of ids) L.pres.designs[id].colors = Object.assign({}, L.pres.designs[id].colors, L.clone(cs));
+    if (all) for (const id of ids) L.pres.designs[id].colors = Object.assign(L.dict(L.pres.designs[id].colors), L.clone(cs));
     else for (const id of ids) {
       const users = L.pres.slides.filter((s) => s.design === id);
-      if (users.every((s) => targets.includes(s))) { L.pres.designs[id].colors = Object.assign({}, L.pres.designs[id].colors, L.clone(cs)); continue; }
-      const d = L.opc.duplicate(L.pres.designs[id]); d.id = L.uid('dsn'); d.colors = Object.assign({}, d.colors, L.clone(cs)); L.pres.designs[d.id] = d;
+      if (users.every((s) => targets.includes(s))) { L.pres.designs[id].colors = Object.assign(L.dict(L.pres.designs[id].colors), L.clone(cs)); continue; }
+      const d = L.opc.duplicate(L.pres.designs[id]); d.id = L.uid('dsn'); d.colors = Object.assign(L.dict(d.colors), L.clone(cs)); L.pres.designs[d.id] = M.reviveDesign(d);
       for (const s of targets) if (s.design === id) s.design = d.id;
     }
     if (A.view === 'master') E.buildMaster();
@@ -751,7 +840,7 @@ addEventListener('resize',fit);fit();show(0);`;
       d.id = L.uid('dsn');
       d.name = files[0].name.replace(/\.\w+$/, '');
       L.hist.push('Apply Design Template');
-      L.pres.designs[d.id] = d;
+      L.pres.designs[d.id] = M.reviveDesign(d);
       for (const s of L.pres.slides) A.moveToDesign(s, d);
       M.gcDesigns(L.pres);
       E.render();
@@ -940,8 +1029,10 @@ addEventListener('resize',fit);fit();show(0);`;
     const s = E.slide();
     if (!s) return;
     const ta = h('textarea', { id: 'sn-text', rows: 10, style: 'width:100%' });
-    ta.value = s.notes || '';
-    ui.dialog({ title: 'Speaker Notes', body: h('div', { class: 'col' }, h('label', { for: 'sn-text', text: L.t('Slide {0}:', E.idx + 1) }), ta), width: 420, buttons: [{ label: 'Close', primary: true, onClick: () => { if (ta.value !== (s.notes || '')) { L.hist.push(L.N('Notes')); s.notes = ta.value; L.panes.notes.render(); } } }] });
+    let notes = s.notes || '';
+    ta.value = T.displayNotes(notes);
+    L.panes.notes.bindEditor(ta, () => notes, text => { notes = text; });
+    ui.dialog({ title: 'Speaker Notes', body: h('div', { class: 'col' }, h('label', { for: 'sn-text', text: L.t('Slide {0}:', E.idx + 1) }), ta), width: 420, buttons: [{ label: 'Close', primary: true, onClick: () => { if (notes !== (s.notes || '')) { L.hist.push(L.N('Notes')); T.editNotes(s, notes); L.panes.notes.render(); } } }] });
   };
   A.outlineToSlides = function (text, at) {
     const lines = String(text).replace(/\r/g, '').split('\n');
@@ -969,11 +1060,11 @@ addEventListener('resize',fit);fit();show(0);`;
     const target = cur ? L.pres.designs[cur.design] : Object.values(L.pres.designs)[0];
     const at = E.idx + 1;
     const added = [];
-    const designMap = {};
+    const designMap = L.dict();
     for (const i of idxs) {
       const s = M.dupSlide(src.slides[i]);
       if (keep) {
-        if (!designMap[s.design]) { const d = L.clone(src.designs[s.design]); d.id = L.uid('dsn'); L.pres.designs[d.id] = d; designMap[s.design] = d.id; }
+        if (!designMap[s.design]) { const d = L.clone(src.designs[s.design]); d.id = L.uid('dsn'); L.pres.designs[d.id] = M.reviveDesign(d); designMap[s.design] = d.id; }
         s.design = designMap[s.design];
       } else {
         L.pres.designs[s.design] = src.designs[s.design];
@@ -1016,7 +1107,7 @@ addEventListener('resize',fit);fit();show(0);`;
     if (!shapes.length) return;
     E.commit(L.N('Duplicate'), () => {
       const slide = E.slide();
-      E.sel = M.dupMany(shapes).map((c) => { M.translate(c, 12, 12); slide.shapes.push(c); return c.id; });
+      E.sel = M.dupMany(shapes, E.design()).map((c) => { M.translate(c, 12, 12); slide.shapes.push(c); return c.id; });
     });
   };
   A.selectAll = function () {
@@ -1071,13 +1162,19 @@ addEventListener('resize',fit);fit();show(0);`;
     const shapes = E.selected();
     if (!shapes.length) return;
     E.commit(L.N('Order'), () => {
-      for (const sh of op === 'front' || op === 'forward' ? shapes.slice().reverse() : shapes) {
-        const f = E.find(sh.id);
-        const list = f.list;
-        const i = list.indexOf(sh);
-        list.splice(i, 1);
-        const j = op === 'front' ? list.length : op === 'back' ? 0 : op === 'forward' ? Math.min(list.length, i + 1) : Math.max(0, i - 1);
-        list.splice(j, 0, sh);
+      const chosen = new Set(shapes);
+      const lists = new Set(shapes.map(sh => E.find(sh.id).list));
+      for (const list of lists) {
+        if (op === 'front' || op === 'back') {
+          const selected = list.filter(sh => chosen.has(sh)), rest = list.filter(sh => !chosen.has(sh));
+          list.splice(0, list.length, ...(op === 'front' ? rest.concat(selected) : selected.concat(rest)));
+        } else {
+          const step = op === 'forward' ? 1 : -1;
+          for (let i = step === 1 ? list.length - 2 : 1; i >= 0 && i < list.length; i -= step) {
+            const j = i + step;
+            if (chosen.has(list[i]) && !chosen.has(list[j])) [list[i], list[j]] = [list[j], list[i]];
+          }
+        }
       }
     });
   };
@@ -1196,9 +1293,9 @@ addEventListener('resize',fit);fit();show(0);`;
   A.toggleRun = function (key) {
     const st = L.fmt.state();
     if (!st) return;
-    const on = !st[key];
-    const label = { b: L.N('Bold'), i: L.N('Italic'), u: L.N('Underline'), shd: L.N('Shadow') }[key];
-    L.fmt.run((r) => { const n = Object.assign({}, r); if (key === 'u') { if (on) n.u = 'sng'; else n.u = 'none'; } else n[key] = on ? true : false; return n; }, label, (wa) => { if (key === 'b' || key === 'i') wa[key] = on; if (key === 'shd') wa.shadow = on ? { c: '#000000', a: 0.4, dx: 3, dy: 3, blur: 0 } : null; });
+    const on = key === 'strike' ? !(st.r.strike && st.r.strike !== 'noStrike') : !st[key];
+    const label = { __proto__: null, b: L.N('Bold'), i: L.N('Italic'), u: L.N('Underline'), shd: L.N('Shadow'), strike: L.N('Strikethrough') }[key];
+    L.fmt.run((r) => { const n = Object.assign({}, r); if (key === 'u') { if (on) n.u = 'sng'; else n.u = 'none'; } else if (key === 'strike') n.strike = on ? 'sngStrike' : 'noStrike'; else n[key] = on ? true : false; return n; }, label, (wa) => { if (key === 'b' || key === 'i') wa[key] = on; if (key === 'shd') wa.shadow = on ? { c: '#000000', a: 0.4, dx: 3, dy: 3, blur: 0 } : null; });
   };
   A.toggleBaseline = function (v) {
     const st = L.fmt.state();
@@ -1231,7 +1328,12 @@ addEventListener('resize',fit);fit();show(0);`;
     }, kind === 'num' ? L.N('Numbering') : L.N('Bullets'));
   };
   A.indent = function (d) {
-    L.fmt.para((p) => { p.lvl = L.clamp((p.lvl || 0) + d, 0, 8); }, d > 0 ? L.N('Demote') : L.N('Promote'));
+    if (TE.active() && !E.cellSel && !TE.canIndent(d)) return;
+    let body, change;
+    L.fmt.para((p, i, { sh, tx }) => {
+      if (body !== tx) { body = tx; change = T.levelChanger(sh, tx, E.design()); }
+      change(p, L.clamp((p.lvl || 0) + d, 0, 8));
+    }, d > 0 ? L.N('Demote') : L.N('Promote'));
     if (L.panes.left.tab === 'outline') L.panes.left.render();
   };
   A.moveParas = function (d) {
@@ -1276,12 +1378,7 @@ addEventListener('resize',fit);fit();show(0);`;
     hint: 'Click an object or select text to apply the formatting.',
     status: (t) => A.status(t),
   });
-  A.spelling = function () {
-    A.opts.spell = true;
-    A.saveOpts();
-    L.$$('[contenteditable="true"]').forEach((el) => { el.spellcheck = true; });
-    ui.msg('Spelling is checked as you type: misspelled words get a wavy red underline while you edit text.\nHold Shift and right-click a flagged word to see your browser\'s suggestions.', { title: 'Spelling', icon: 'info' });
-  };
+  A.spelling = () => L.dlg.spelling();
 
   /* ================= pictures ================= */
   A.insertPictureDialog = async function (phId) {
@@ -1291,7 +1388,8 @@ addEventListener('resize',fit);fit();show(0);`;
   async function imgSize(url) { try { const im = await L.loadImage(url); return [im.naturalWidth || 300, im.naturalHeight || 200]; } catch (e) { return [300, 200]; } }
   A.insertPictureFiles = async function (files, phId) {
     const slide = E.slide();
-    if (!slide) return;
+    if (!slide || !files.length) return;
+    if (TE.active()) TE.end();
     const ph = phId ? E.shape(phId) : null;
     const ids = [];
     L.hist.push('Insert Picture');
@@ -1315,6 +1413,7 @@ addEventListener('resize',fit);fit();show(0);`;
     }
     E.sel = ids;
     E.render();
+    E.focusCanvas();
     E.touched();
     A.updateToolbars();
   };
@@ -1386,12 +1485,9 @@ addEventListener('resize',fit);fit();show(0);`;
     else if (TE.active() && TE.state.cell) { [r0, c0] = TE.state.cell; r1 = r0; c1 = c0; }
     return { sh, r0, c0, r1, c1, editing: TE.active() };
   }
-  const cloneCell = (c) => { const n = L.clone(c); n.tx.ps = [{ lvl: 0, pp: L.clone((c.tx.ps[0] && c.tx.ps[0].pp) || {}), rs: [], end: c.tx.ps[0] && c.tx.ps[0].rs[0] ? T.runProps(c.tx.ps[0].rs[0]) : (c.tx.ps[0] && c.tx.ps[0].end) || { sz: 18 } }]; delete n.gs; delete n.rs; delete n.hm; delete n.vm; return n; };
   A.tableAddRow = function (sh, at, below) {
-    const src = sh.tbl.rows[at];
-    const row = { h: src.h, cells: src.cells.map(cloneCell) };
-    sh.tbl.rows.splice(below ? at + 1 : at, 0, row);
-    sh.h += row.h;
+    M.editTableAxis(sh.tbl, 'row', below ? at + 1 : at, 1, at);
+    sh.h = sh.tbl.rows.reduce((sum, row) => sum + row.h, 0);
   };
   A.tableCmd = function (op, arg) {
     const c = tableCtx();
@@ -1402,21 +1498,13 @@ addEventListener('resize',fit);fit();show(0);`;
     L.hist.push(L.N('Table'));
     const t = sh.tbl;
     switch (op) {
-      case 'rowAbove': for (let i = c.r0; i <= c.r1; i++) A.tableAddRow(sh, c.r0, false); break;
-      case 'rowBelow': for (let i = c.r0; i <= c.r1; i++) A.tableAddRow(sh, c.r1, true); break;
-      case 'colLeft': case 'colRight': {
-        const n = c.c1 - c.c0 + 1;
-        for (let k = 0; k < n; k++) {
-          const at = op === 'colLeft' ? c.c0 : c.c1 + 1;
-          const src = op === 'colLeft' ? c.c0 : c.c1;
-          t.cols.splice(at, 0, t.cols[src]);
-          sh.w += t.cols[src];
-          for (const r of t.rows) r.cells.splice(at, 0, cloneCell(r.cells[src]));
-        }
+      case 'rowAbove': case 'rowBelow': case 'deleteRows':
+        M.editTableAxis(t, 'row', op === 'rowBelow' ? c.r1 + 1 : c.r0, (op === 'deleteRows' ? -1 : 1) * (c.r1 - c.r0 + 1), op === 'rowBelow' ? c.r1 : c.r0);
         break;
-      }
-      case 'deleteRows': t.rows.splice(c.r0, c.r1 - c.r0 + 1); break;
-      case 'deleteCols': { const n = c.c1 - c.c0 + 1; sh.w -= t.cols.slice(c.c0, c.c1 + 1).reduce((a, b) => a + b, 0); t.cols.splice(c.c0, n); for (const r of t.rows) r.cells.splice(c.c0, n); break; }
+      case 'colLeft': case 'colRight': case 'deleteCols':
+        M.editTableAxis(t, 'col', op === 'colRight' ? c.c1 + 1 : c.c0, (op === 'deleteCols' ? -1 : 1) * (c.c1 - c.c0 + 1), op === 'colRight' ? c.c1 : c.c0);
+        sh.w = t.cols.reduce((sum, w) => sum + w, 0);
+        break;
       case 'merge': {
         const tl = t.rows[c.r0].cells[c.c0];
         for (let r = c.r0; r <= c.r1; r++) for (let q = c.c0; q <= c.c1; q++) {
@@ -1442,6 +1530,8 @@ addEventListener('resize',fit);fit();show(0);`;
         break;
       }
       case 'anchor': for (let r = c.r0; r <= c.r1; r++) for (let q = c.c0; q <= c.c1; q++) t.rows[r].cells[q].tx.anchor = arg; break;
+      /* horizontal is the default: a cell the file wrote as horz keeps saying so, the others say nothing */
+      case 'vert': for (let r = c.r0; r <= c.r1; r++) for (let q = c.c0; q <= c.c1; q++) { const tx = t.rows[r].cells[q].tx; if (!tx) continue; if (arg !== 'horz') tx.vert = arg; else if (tx.vert !== 'horz') delete tx.vert; } break;
       case 'distRows': { const total = t.rows.slice(c.r0, c.r1 + 1).reduce((a, r) => a + r.h, 0); const n = c.r1 - c.r0 + 1; for (let r = c.r0; r <= c.r1; r++) t.rows[r].h = L.round(total / n, 2); break; }
       case 'distCols': { const total = t.cols.slice(c.c0, c.c1 + 1).reduce((a, b) => a + b, 0); const n = c.c1 - c.c0 + 1; for (let q = c.c0; q <= c.c1; q++) t.cols[q] = L.round(total / n, 2); break; }
       case 'selectAll': L.hist.undo.pop(); E.cellSel = { r0: 0, c0: 0, r1: t.rows.length - 1, c1: t.cols.length - 1 }; if (snap) TE.resume(snap); E.cellSel = { r0: 0, c0: 0, r1: t.rows.length - 1, c1: t.cols.length - 1 }; E.drawOverlay(); return;
@@ -1452,6 +1542,12 @@ addEventListener('resize',fit);fit();show(0);`;
     E.render({ keepEdit: false });
     if (snap && E.shape(sh.id)) { snap.cell = [Math.min(snap.cell ? snap.cell[0] : 0, t.rows.length - 1), Math.min(snap.cell ? snap.cell[1] : 0, t.cols.length - 1)]; snap.sel = null; TE.resume(snap); }
     E.touched();
+  };
+  /** the text direction of the (first) cell the table command acts on: 'horz', 'vert', 'vert270', 'wordArtVert'… */
+  A.cellTextDir = function () {
+    const c = tableCtx();
+    const cell = c && c.sh.tbl.rows[c.r0] && c.sh.tbl.rows[c.r0].cells[c.c0];
+    return cell ? (cell.tx && cell.tx.vert) || 'horz' : null;
   };
   A.tableBorders = function (kind) {
     const c = tableCtx();
@@ -1587,14 +1683,14 @@ addEventListener('resize',fit);fit();show(0);`;
 
   /* ================= AutoContent wizard ================= */
   /* presentation type (shown in the UI's language) → its slides, [title, bullets] (content: English, as the templates') */
-  const AUTOCONTENT = {
+  const AUTOCONTENT = L.table({
     [L.N('Recommending a Strategy')]: [['Recommending a Strategy', ['Your name', 'Date']], ['Vision Statement', ['Where we want to be in three years', 'What success looks like for customers']], ['Goals', ['Goal and its measure', 'Goal and its measure', 'Goal and its measure']], ['Today\'s Situation', ['Strengths we build on', 'Gaps we need to close', 'What competitors are doing']], ['Options', ['Option A — cost, benefit, risk', 'Option B — cost, benefit, risk', 'Option C — cost, benefit, risk']], ['Recommendation', ['The option we propose and why', 'What it will cost', 'How we will know it is working']], ['Next Steps', ['Decision needed today', 'Owners and dates', 'When we report back']]],
     [L.N('Project Overview')]: [['Project Overview', ['Project lead', 'Date']], ['Objectives', ['What the project will deliver', 'Who benefits']], ['Scope', ['In scope', 'Out of scope']], ['Timeline', ['Milestone and date', 'Milestone and date', 'Milestone and date']], ['Team and Roles', ['Sponsor', 'Lead', 'Contributors']], ['Risks', ['Risk — likelihood — mitigation', 'Risk — likelihood — mitigation']], ['Status Reporting', ['How often we report', 'Where to find updates']]],
     [L.N('Status Report')]: [['Status Report', ['Team or project', 'Reporting period']], ['Summary', ['Overall status: on track / at risk / off track', 'Highlights since last report']], ['Progress', ['Completed', 'In progress', 'Not started']], ['Issues', ['Issue — impact — help needed']], ['Next Period', ['Planned work', 'Decisions needed']]],
     [L.N('Brainstorming Session')]: [['Brainstorming Session', ['Facilitator', 'Date']], ['Ground Rules', ['Every idea counts', 'Build on others\' ideas', 'Quantity first, judgment later']], ['The Question', ['State the problem in one sentence']], ['Ideas', ['', '', '']], ['Grouping the Ideas', ['Theme', 'Theme', 'Theme']], ['Next Steps', ['Ideas to explore', 'Owners and dates']]],
     [L.N('Training')]: [['Training', ['Instructor', 'Date']], ['Learning Objectives', ['After this session you will be able to...', '...', '...']], ['Agenda', ['Topic one', 'Topic two', 'Practice', 'Review']], ['Topic One', ['Key concept', 'Example', 'Try it']], ['Topic Two', ['Key concept', 'Example', 'Try it']], ['Review', ['What we covered', 'Where to learn more', 'Questions']]],
     [L.N('Selling a Product or Service')]: [['Product Name', ['Presenter', 'Date']], ['The Problem', ['What customers struggle with today']], ['Our Solution', ['What it does', 'How it is different']], ['Benefits', ['Saves time', 'Saves money', 'Reduces risk']], ['Pricing', ['Plans and options']], ['Getting Started', ['How to buy', 'Who to contact']]],
-  };
+  });
   A.autoContent = function () {
     const types = Object.keys(AUTOCONTENT);
     const list = h('select', { id: 'ac-type', size: types.length, style: 'width:240px' }, ...types.map((t) => h('option', { value: t, text: t })));
@@ -1625,6 +1721,9 @@ addEventListener('resize',fit);fit();show(0);`;
   };
 
   /* ================= clipboard ================= */
+  // Only a cut made in this open presentation can move a slide. A packet
+  // from the system clipboard cannot grant ownership of a slide identity.
+  let cutSlides = new WeakSet();
   const clipText = (shapes) => shapes.map((s) => (s.tx ? T.plain(s.tx) : s.wa ? s.wa.text : s.tbl ? s.tbl.rows.map((r) => r.cells.map((c) => T.plain(c.tx)).join('\t')).join('\n') : '')).filter(Boolean).join('\n');
   function pushClip(c) {
     A.clip = c;
@@ -1638,6 +1737,7 @@ addEventListener('resize',fit);fit();show(0);`;
     const shapes = E.selected().filter((s) => !(E.find(s.id) && E.find(s.id).parent && false));
     if (!shapes.length) return null;
     const c = { kind: 'shapes', shapes: L.clone(shapes), design: E.design().id, label: shapes.length > 1 ? L.t('{0} objects: {1}', shapes.length, clipText(shapes) || shapes[0].name) : clipText(shapes) || shapes[0].name, text: clipText(shapes) };
+    for (const sh of c.shapes) M.captureTextLevels(sh, E.design());
     pushClip(c);
     if (cut) A.deleteSel();
     return c;
@@ -1645,18 +1745,18 @@ addEventListener('resize',fit);fit();show(0);`;
   A.copySlides = function (cut) {
     const ss = A.selectedSlides();
     if (!ss.length) return null;
-    const designs = {};
+    const designs = L.dict();
     for (const s of ss) designs[s.design] = L.clone(L.pres.designs[s.design]);
     const c = { kind: 'slides', slides: L.clone(ss), designs, label: ss.length > 1 ? L.t('{0} slides: {1}', ss.length, M.slideTitle(ss[0]) || L.t('Untitled')) : L.t('1 slide: {0}', M.slideTitle(ss[0]) || L.t('Untitled')), text: ss.map((s) => M.allText(s)).join('\n\n') };
     pushClip(c);
-    if (cut) A.deleteSlides();
+    if (cut) { cutSlides.add(c); A.deleteSlides(); }
     return c;
   };
   A.cmdClipboard = function (op) {
     if (TE.active()) {
-      const txt = TE.selectedText();
-      if (txt) pushClip({ kind: 'text', text: txt, label: txt.slice(0, 80) });
-      try { document.execCommand(op); } catch (e) { /* ignore */ }
+      let copied = false;
+      try { copied = document.execCommand(op); } catch (e) { /* browser may disallow clipboard access */ }
+      if (!copied) { const c = TE.copySelection(); if (c) pushClip(c); }
       return;
     }
     const c = A.focusArea === 'slides' || A.view === 'sorter' ? A.copySlides(op === 'cut') : A.copyShapes(op === 'cut');
@@ -1671,16 +1771,20 @@ addEventListener('resize',fit);fit();show(0);`;
   A.pasteItem = function (c) {
     if (!c) return;
     if (c.kind === 'text') {
-      if (TE.active()) { L.hist.push(L.N('Paste')); TE.insertText(c.text); return; }
+      if (TE.active()) { L.hist.push(L.N('Paste')); TE.insertText(c.text, { paragraphs: c.ps }); return; }
       return A.pasteText(c.text);
     }
     if (c.kind === 'slides') {
       const at = (A.view === 'sorter' || A.focusArea === 'slides') && A.slideSel.size ? Math.max(...A.slideSel) + 1 : E.idx + 1;
       L.hist.push('Paste Slides');
-      const added = c.slides.map((s) => { const d = M.dupSlide(s); if (!L.pres.designs[d.design]) L.pres.designs[d.design] = L.clone(c.designs[s.design]); return d; });
+      const moving = cutSlides.has(c) && c.slides.every(s => !L.pres.slides.some(live => live.id === s.id));
+      const added = c.slides.map(s => {
+        const d = moving ? L.clone(s) : M.dupSlide(s);
+        if (!L.pres.designs[d.design]) L.pres.designs[d.design] = M.reviveDesign(L.clone(c.designs[s.design]));
+        return d;
+      });
       M.insertSlides(L.pres, at, added);
-      A.slideSel = new Set(added.map((_, k) => at + k));
-      E.goto(at, { force: true });
+      E.goto(at, { selection: new Set(added.map((_, k) => at + k)) });
       L.bus.emit('slides-changed');
       return;
     }
@@ -1690,7 +1794,21 @@ addEventListener('resize',fit);fit();show(0);`;
       if (!slide) return;
       E.commit(L.N('Paste'), () => {
         const ids = [];
-        for (const d of M.dupMany(c.shapes)) {
+        for (const [i, d] of M.dupMany(c.shapes, E.design()).entries()) {
+          // Fill the corresponding empty layout slot instead of leaving its
+          // prompt under a second box. Keep the slot's animation target ID.
+          const ph = c.shapes[i].ph;
+          if (ph && d.type === 'text' && !T.isEmpty(d.tx)) {
+            const index = slide.shapes.findIndex(s => s.type === 'text' && s.ph && s.ph.type === ph.type && s.ph.idx === ph.idx &&
+              s.tx?.ps.every(p => !p.rs.length) && ['x', 'y', 'w', 'h'].every(k => Math.abs(s[k] - d[k]) < 1));
+            if (index >= 0) {
+              d.id = slide.shapes[index].id;
+              d.ph = slide.shapes[index].ph;
+              slide.shapes[index] = d;
+              ids.push(d.id);
+              continue;
+            }
+          }
           const clash = slide.shapes.some((x) => Math.abs(x.x - d.x) < 1 && Math.abs(x.y - d.y) < 1);
           if (clash) M.translate(d, 12, 12);
           slide.shapes.push(d);
@@ -1698,6 +1816,7 @@ addEventListener('resize',fit);fit();show(0);`;
         }
         E.sel = ids;
       });
+      E.focusCanvas();
       A.updateToolbars();
     }
   };
@@ -1711,6 +1830,7 @@ addEventListener('resize',fit);fit();show(0);`;
     slide.shapes.push(tb);
     E.sel = [tb.id];
     E.render();
+    E.focusCanvas();
     E.touched();
   };
   A.pasteSpecial = function () {
@@ -1729,14 +1849,29 @@ addEventListener('resize',fit);fit();show(0);`;
     pendingClip = null;
     if (L.show.active || ui.dialogOpen()) return;
     const t = document.activeElement;
-    if (TE.active()) { const txt = TE.selectedText(); if (txt) pushClip({ kind: 'text', text: txt, label: txt.slice(0, 80) }); return; }
+    if (TE.active()) {
+      const c = TE.copySelection();
+      if (!c) return;
+      pushClip(c);
+      if (!e.clipboardData) return;
+      // Keep the model and its retained file properties inside Lectern.
+      const html = document.createElement('div');
+      html.appendChild(getSelection().getRangeAt(0).cloneContents());
+      for (const el of html.querySelectorAll('*')) for (const key of Object.keys(el.dataset)) delete el.dataset[key];
+      e.clipboardData.setData('text/plain', c.text);
+      e.clipboardData.setData('text/html', html.innerHTML);
+      e.clipboardData.setData('application/x-lectern', c.id);
+      e.preventDefault();
+      if (op === 'cut') { L.hist.push(L.N('Typing')); TE.insertText(''); }
+      return;
+    }
     if (inNativeText(t)) return;
     const c = prepared || (A.focusArea === 'slides' || A.view === 'sorter' ? A.copySlides(op === 'cut') : A.copyShapes(op === 'cut'));
     if (c) { e.preventDefault(); try { e.clipboardData.setData('text/plain', c.text || ''); e.clipboardData.setData('application/x-lectern', JSON.stringify(L.preserve.clipboard(c))); } catch (er) { e.clipboardData.setData('application/x-lectern', c.id); } }
   }
   document.addEventListener('paste', (e) => {
     pendingClip = null;
-    if (L.show.active || ui.dialogOpen()) return;
+    if (e.defaultPrevented || L.show.active || ui.dialogOpen()) return;
     if (TE.active()) return; /* text editor handles its own paste */
     if (inNativeText(document.activeElement)) return;
     const dt = e.clipboardData;
@@ -1746,11 +1881,17 @@ addEventListener('resize',fit);fit();show(0);`;
     const files = Array.from(dt.files || []).filter((f) => /^image\//.test(f.type));
     const text = dt.getData('text/plain');
     if (marker.startsWith('{')) {
-      try { A.pasteItem(L.preserve.pasteboard(JSON.parse(marker))); return; }
+      try {
+        const packet = JSON.parse(marker);
+        const cut = A.clipHistory.find(c => cutSlides.has(c) && c.id === packet.item?.id);
+        A.pasteItem(cut || L.preserve.pasteboard(packet));
+        return;
+      }
       catch (error) { L.opc.loss(L.pres, { id: 'paste:' + L.uid('clip'), what: 'The copied Office data could not be imported: ' + error.message, where: 'Clipboard', action: 'conversion' }); }
     }
     if (A.clip && (marker === A.clip.id || (text && text === A.clip.text))) { A.pasteItem(A.clip); return; }
     if (files.length) { A.insertPictureFiles(files); return; }
+    if (E.sel.length === 1 && TE.pasteCells(E.primary(), text, dt.getData('text/html'))) return;
     if (text) { const sel = E.primary(); if (sel && sel.tx && E.sel.length === 1) { TE.begin(sel.id, { atEnd: true }); L.hist.push(L.N('Paste')); TE.insertText(text); } else A.pasteText(text); }
   });
 
@@ -1761,12 +1902,12 @@ addEventListener('resize',fit);fit();show(0);`;
     if (s && s.type === 'wordart') items.push('wordartEdit', 'wordartGallery');
     else if (s && s.type === 'chart') items.push('editChart');
     else if (s && (s.tx || s.type === 'shape')) items.push({ label: '&Edit Text', run: () => TE.begin(s.id, { atEnd: true }) });
-    if (s && s.type === 'table') items.push({ label: '&Table', sub: ['colLeft', 'colRight', 'rowAbove', 'rowBelow', '-', 'deleteCols', 'deleteRows', '-', 'mergeCells', 'splitCell', '-', 'tableBordersFill'] });
+    if (s && s.type === 'table') items.push({ label: '&Table', sub: ['colLeft', 'colRight', 'rowAbove', 'rowBelow', '-', 'deleteCols', 'deleteRows', '-', 'mergeCells', 'splitCell', { label: 'Te&xt Direction', sub: ['cellHorz', 'cellVert', 'cellVert270', 'cellStacked'] }, '-', 'tableBordersFill'] });
     items.push('-', { label: '&Grouping', sub: ['group', 'ungroup', 'regroup'] }, { label: '&Order', sub: ['bringFront', 'sendBack', 'bringForward', 'sendBackward'] }, '-', 'setDefaults', 'customAnim', 'actionSettings', 'formatObject', 'hyperlink');
     ui.contextMenu(e, items);
   };
   A.contextSlide = (e) => ui.contextMenu(e, ['cut', 'copy', 'paste', '-', 'ruler', 'gridGuides', '-', 'slideDesign', 'slideLayout', 'background', '-', 'transitionPane', 'newSlide']);
-  A.contextText = (e) => ui.contextMenu(e, ['cut', 'copy', 'paste', '-', 'fontDlg', 'bulletsDlg', 'lineSpacing', '-', 'hyperlink', '-', { label: 'Exit Edit Text', run: () => { const id = TE.target().sh.id; TE.end(); E.select([id]); } }]);
+  A.contextText = (e) => ui.contextMenu(e, ['cut', 'copy', 'paste', '-', 'fontDlg', 'bulletsDlg', 'lineSpacing', '-', ...(L.dlg.linkAtCaret() ? [{ label: '&Edit Hyperlink...', cmd: 'hyperlink' }, 'removeHyperlink'] : ['hyperlink']), '-', { label: 'Exit Edit Text', run: () => { const id = TE.target().sh.id; TE.end(); E.select([id]); } }]);
   A.contextThumb = (e) => ui.contextMenu(e, ['cut', 'copy', 'paste', '-', 'newSlide', 'deleteSlide', 'duplicateSlide', '-', 'slideDesign', 'slideLayout', 'background', 'transitionPane', '-', 'hideSlide']);
 
   /* ================= keyboard ================= */
@@ -1783,7 +1924,7 @@ addEventListener('resize',fit);fit();show(0);`;
     parts.push(k);
     return parts.join('+');
   }
-  const SHORTCUTS = {
+  const SHORTCUTS = A.SHORTCUTS = {
     'Ctrl+N': 'new', 'Ctrl+O': 'open', 'Ctrl+S': 'save', 'Ctrl+P': 'print', 'Ctrl+Z': 'undo', 'Ctrl+Y': 'redo', 'Ctrl+Shift+Z': 'redo',
     'Ctrl+M': 'newSlide', 'Ctrl+D': 'duplicate', 'Ctrl+F': 'find', 'Ctrl+H': 'replace', 'Ctrl+K': 'hyperlink', 'Ctrl+T': 'fontDlg',
     'Ctrl+B': 'bold', 'Ctrl+I': 'italic', 'Ctrl+U': 'underline', 'Ctrl+E': 'alignCenter', 'Ctrl+L': 'alignLeft', 'Ctrl+R': 'alignRight', 'Ctrl+J': 'justify',
@@ -1801,7 +1942,8 @@ addEventListener('resize',fit);fit();show(0);`;
     const k = keyName(e);
     const tgt = e.target;
     const inInput = tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.tagName === 'SELECT');
-    if (inInput) { if (k === 'Escape') { tgt.blur(); E.refocus(); } return; }
+    const inNotes = tgt?.matches?.('.notes-in, .np-notes');
+    if (inInput && !inNotes) { if (k === 'Escape') { tgt.blur(); E.refocus(); } return; }
     if (L.panes.preview.el.classList.contains('on') && k === 'Escape') { A.setView(A.prevView || 'normal'); return; }
     const cmd = SHORTCUTS[k];
     /* text editing */
@@ -1811,7 +1953,7 @@ addEventListener('resize',fit);fit();show(0);`;
       if (k === 'Ctrl+A') return;
       return;
     }
-    const otherEditable = tgt && tgt.isContentEditable;
+    const otherEditable = inNotes || (tgt && tgt.isContentEditable);
     if (otherEditable) {
       if (cmd && ['save', 'open', 'new', 'print', 'undo', 'redo', 'showFromStart', 'showFromCurrent', 'help', 'newSlide', 'taskPane', 'saveAs'].includes(cmd) && !(L.panes.left.tab === 'outline' && (cmd === 'undo' || cmd === 'redo'))) { e.preventDefault(); ui.exec(cmd); }
       return;
@@ -1837,15 +1979,19 @@ addEventListener('resize',fit);fit();show(0);`;
       const n = L.pres.slides.length;
       if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); A.deleteSlides(); return; }
       if (k === 'Enter') { e.preventDefault(); A.newSlideCmd(); return; }
-      const step = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1, PageUp: -1, PageDown: 1 }[e.key];
+      const step = { __proto__: null, ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1, PageUp: -1, PageDown: 1 }[e.key];
       if (step && !e.ctrlKey) {
         e.preventDefault();
         const cols = A.view === 'sorter' ? Math.max(1, Math.round(L.panes.sorter.el.clientWidth / ((L.$('.so-it') && L.$('.so-it').offsetWidth + 24) || 200))) : 1;
         const d = A.view === 'sorter' && (e.key === 'ArrowUp' || e.key === 'ArrowDown') ? step * cols : step;
         const i = L.clamp(E.idx + d, 0, n - 1);
-        if (e.shiftKey) A.slideSel.add(i); else A.slideSel = new Set([i]);
+        if (e.shiftKey && A.slideSel.size) {
+          const start = Math.min(...A.slideSel), end = Math.max(...A.slideSel);
+          const anchor = E.idx === end ? start : end;
+          A.slideSel = new Set(Array.from({ length: Math.abs(i - anchor) + 1 }, (_, k) => Math.min(anchor, i) + k));
+        } else A.slideSel = new Set([i]);
         if (A.view === 'sorter') { E.idx = i; L.panes.sorter.mark(); const el = L.$(`.so-it[data-i="${i}"]`); if (el) el.scrollIntoView({ block: 'nearest' }); }
-        else E.goto(i);
+        else E.goto(i, { selection: A.slideSel });
         return;
       }
       if (k === 'Home' || k === 'End') { e.preventDefault(); const i = k === 'Home' ? 0 : n - 1; A.slideSel = new Set([i]); if (A.view === 'sorter') { E.idx = i; L.panes.sorter.mark(); } else E.goto(i); return; }
@@ -1857,7 +2003,7 @@ addEventListener('resize',fit);fit();show(0);`;
     if (k === 'Delete' || k === 'Backspace') { if (sel.length) { e.preventDefault(); A.deleteSel(); } return; }
     if (k === 'PageDown' || k === 'PageUp') { e.preventDefault(); if (A.view === 'normal') E.goto(E.idx + (k === 'PageDown' ? 1 : -1)); return; }
     if (k === 'Home' || k === 'End') { if (!sel.length && A.view === 'normal') { e.preventDefault(); E.goto(k === 'Home' ? 0 : L.pres.slides.length - 1); } return; }
-    const arrows = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+    const arrows = L.table({ ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] });
     if (arrows[e.key] && !e.altKey) {
       e.preventDefault();
       if (sel.length) A.nudge(arrows[e.key][0], arrows[e.key][1], e.ctrlKey);
@@ -1911,7 +2057,7 @@ addEventListener('resize',fit);fit();show(0);`;
       const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
       if (!files.length) return;
       e.preventDefault();
-      const deck = files.find((f) => /\.(pptx|ppsx|potx|pptm|ppt)$/i.test(f.name));
+      const deck = files.find((f) => /\.(pptx|ppsx|potx|pptm|ppt|pps|pot)$/i.test(f.name));
       if (deck) { A.openFile(deck); return; }
       const imgs = files.filter((f) => /^image\//.test(f.type));
       if (imgs.length) A.insertPictureFiles(imgs);
@@ -2145,8 +2291,8 @@ addEventListener('resize',fit);fit();show(0);`;
 
   /* ================= wiring ================= */
   function wire() {
-    L.bus.on('slide-changed', () => {
-      A.slideSel = A.view === 'sorter' ? A.slideSel : new Set([E.idx]);
+    L.bus.on('slide-changed', selection => {
+      A.slideSel = selection || (A.view === 'sorter' ? A.slideSel : new Set([E.idx]));
       L.panes.left.markCurrent();
       L.panes.notes.render();
       if (A.view === 'notes') L.panes.notesView.render();
@@ -2192,8 +2338,12 @@ addEventListener('resize',fit);fit();show(0);`;
     L.panes.left.mount(L.$('#leftpane'));
     L.panes.notes.mount(L.$('#notes'));
     L.panes.task.mount(L.$('#taskpane'));
-    /* the open task pane follows the selected object to its tool set (common/ribbon.js) */
-    L.ribbonUI.follow({ task: L.panes.task, sets: { smartart: 'diagramText', picture: true, drawing: true, table: true, wordart: true }, on: () => A.opts.paneFollows !== false, close: () => A.toggleTask(false) });
+    /* the task pane follows the selected object to its tool set, opening and closing itself (common/ribbon.js); not to
+       Drawing Tools, since nearly every click on a slide selects a shape (a title, a text box) */
+    const taskPref = { get: () => A.opts.taskOpen, set: (v) => { A.opts.taskOpen = v; A.saveOpts(); } };
+    L.ribbonUI.follow({ task: L.panes.task, sets: { smartart: 'diagramText', picture: true, table: true, wordart: true }, on: () => A.opts.paneFollows !== false, open: () => A.toggleTask(true), close: () => A.toggleTask(false), pref: taskPref,
+      room: () => { const s = E.scroller; return s ? s.getBoundingClientRect().left + s.clientLeft + s.clientWidth : 0; },
+      target: () => { const r = E.sel.map(E.elOf).filter(Boolean).map((el) => el.getBoundingClientRect()); return r.length ? { right: Math.max(...r.map((x) => x.right)) } : null; } });
     E.mount(L.$('#editorwrap'));
     A.altView = h('div', { id: 'altview', style: 'flex:1;min-width:0;position:relative', hidden: true });
     L.$('#main').insertBefore(A.altView, L.$('#taskpane'));
@@ -2219,6 +2369,12 @@ addEventListener('resize',fit);fit();show(0);`;
     void prompt;
     ui.refresh();
     if (window.VO) VO.attach('lectern', {
+      castView() {
+        if (L.show.active) return L.show.castView();
+        const slide = E.host.firstElementChild;
+        if (slide?.getBoundingClientRect().width) return { viewport: slide, layers: [slide] };
+        return E.slide() ? A.slideCanvas(E.slide(), 1280) : null;
+      },
       async open(f, o) {
         await A.openFile(f);
         /* a presentation a page made (desktop app): never saved */

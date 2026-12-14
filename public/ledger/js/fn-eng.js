@@ -10,7 +10,7 @@
   const S = C.special;
 
   /* ------------------------------------------------------------ number bases */
-  const BITS = { 2: 10, 8: 30, 16: 40 };
+  const BITS = L.table({ 2: 10, 8: 30, 16: 40 });
   /** text in base `b` (10 chars max, two's complement) → number */
   function fromBase(s, b) {
     if (typeof s === 'number') s = String(trunc(s));
@@ -249,7 +249,7 @@
 
   /* --------------------------------------------------------------- CONVERT */
   /* units: [category, factor to base] — base units: g, m, s, Pa, N, J, W, T, K(special), m3, m2, bit, m/s */
-  const U = {};
+  const U = L.dict();
   const add = (cat, list, prefixable) => { for (const [k, f] of list) U[k] = { cat, f, prefixable: prefixable !== false && !(Array.isArray(prefixable) && !prefixable.includes(k)) }; };
   add('mass', [['g', 1], ['sg', 14593.90294], ['lbm', 453.59237], ['u', 1.66053906660e-24], ['ozm', 28.349523125], ['grain', 0.06479891], ['cwt', 45359.237], ['shweight', 45359.237], ['uk_cwt', 50802.34544], ['lcwt', 50802.34544], ['hweight', 50802.34544], ['stone', 6350.29318], ['ton', 907184.74], ['uk_ton', 1016046.9088], ['LTON', 1016046.9088], ['brton', 1016046.9088]]);
   add('dist', [['m', 1], ['mi', 1609.344], ['Nmi', 1852], ['in', 0.0254], ['ft', 0.3048], ['yd', 0.9144], ['ang', 1e-10], ['ell', 1.143], ['ly', 9460730472580800], ['parsec', 3.08567758149137e16], ['pc', 3.08567758149137e16], ['Pica', 0.0254 / 72], ['Picapt', 0.0254 / 72], ['pica', 0.0254 / 6], ['survey_mi', 1609.347218694437]]);
@@ -281,8 +281,8 @@
     }
     return null;
   }
-  const toK = (v, k) => ({ C: v + 273.15, cel: v + 273.15, F: (v - 32) * 5 / 9 + 273.15, fah: (v - 32) * 5 / 9 + 273.15, K: v, kel: v, Rank: (v * 5) / 9, Reau: v * 1.25 + 273.15 }[k]);
-  const fromK = (v, k) => ({ C: v - 273.15, cel: v - 273.15, F: (v - 273.15) * 9 / 5 + 32, fah: (v - 273.15) * 9 / 5 + 32, K: v, kel: v, Rank: (v * 9) / 5, Reau: (v - 273.15) * 0.8 }[k]);
+  const toK = (v, k) => ({ __proto__: null, C: v + 273.15, cel: v + 273.15, F: (v - 32) * 5 / 9 + 273.15, fah: (v - 32) * 5 / 9 + 273.15, K: v, kel: v, Rank: (v * 5) / 9, Reau: v * 1.25 + 273.15 }[k]);
+  const fromK = (v, k) => ({ __proto__: null, C: v - 273.15, cel: v - 273.15, F: (v - 273.15) * 9 / 5 + 32, fah: (v - 273.15) * 9 / 5 + 32, K: v, kel: v, Rank: (v * 9) / 5, Reau: (v - 273.15) * 0.8 }[k]);
   def('CONVERT', 3, 3, 'nss', (ctx, v, from, to) => {
     const a = unit(from), b = unit(to);
     if (!a || !b || a.u.cat !== b.u.cat) return E.NA;
@@ -291,12 +291,58 @@
   });
 
   /* --------------------------------------------------------------- database */
+  /* a database criterion as Excel tests it, not COUNTIF's rules. Derived from Apache POI
+     poi/src/main/java/org/apache/poi/ss/formula/functions/DStarRunner.java (testNormalCondition and its helpers;
+     Apache-2.0), checked against the results Excel stored in POI's DGet test workbook: text with no operator
+     matches values that start with it (numbers too, as text; with wildcards the whole value), "" any text;
+     "=" a blank cell, "=text" that whole text (wildcards too), "=number" that number; <, <=, >, >= compare
+     numbers only, and a bound that isn't a number makes the function #VALUE!; "<>" with a number compares
+     numbers, with text the text. ~ escapes only * and ? ("=cap~~" is two tildes). Where Excel's results
+     differ from POI: text never matches TRUE or FALSE ("=TRUE" finds no logical value), and a TRUE or FALSE
+     criterion matches that logical value. A number criterion matches that number, an error that error. */
+  const dbWild = (s) => new RegExp('^' + s.replace(/~([*?])|([*?])|([.+^${}()|[\]\\])/g, (m, esc, wild, sp) => (esc ? '\\' + esc : wild === '*' ? '[\\s\\S]*' : wild ? '[\\s\\S]' : '\\' + sp)) + '$', 'i');
+  const dbFail = { dbFail: true };
+  function dbCondition(cond, ctx) {
+    const asNum = (s) => { const n = C.parseNum(s.trim(), ctx.wb); if (n == null) throw dbFail; return n; };
+    const isNum = (s) => s.trim() !== '' && C.parseNum(s.trim(), ctx.wb) != null;
+    const text = (v) => (v == null ? '' : typeof v === 'string' ? v : typeof v === 'number' ? C.toStr(v) : null);
+    const num = (test) => (v) => typeof v === 'number' && test(v);
+    if (typeof cond === 'string') {
+      const op = /^(<=|>=|<>|<|>|=)?/.exec(cond)[1] || '', rest = cond.slice(op.length);
+      if (op === '<=') { const n = asNum(rest); return num((v) => v <= n); }
+      if (op === '<') { const n = asNum(rest); return num((v) => v < n); }
+      if (op === '>=') { const n = asNum(rest); return num((v) => v >= n); }
+      if (op === '>') { const n = asNum(rest); return num((v) => v > n); }
+      if (op === '<>') {
+        if (isNum(rest)) { const n = asNum(rest); return num((v) => v !== n); }
+        const low = rest.toLowerCase();
+        return (v) => { const t = text(v); return t == null || t.toLowerCase() !== low; };
+      }
+      if (op === '=') {
+        if (rest === '') return (v) => v == null;
+        if (isNum(rest)) { const n = asNum(rest); return num((v) => v === n); }
+        /* "=TRUE" finds the logical value (Excel 2016 recalculating POI's DGet.xls, B18) */
+        if (/^(true|false)$/i.test(rest)) { const b = /^t/i.test(rest); return (v) => v === b; }
+        const re = dbWild(rest);
+        return (v) => { const t = text(v); return t != null && re.test(t); };
+      }
+      if (cond === '') return (v) => typeof v === 'string';
+      const re = /[*?]/.test(cond) ? dbWild(cond) : null, low = cond.replace(/~([*?])/g, '$1').toLowerCase();
+      return (v) => { const t = text(v); return t != null && (re ? re.test(t) : t.toLowerCase().startsWith(low)); };
+    }
+    if (typeof cond === 'number') return (v) => (typeof v === 'number' ? v === cond : typeof v === 'string' && isNum(v) && asNum(v) === cond);
+    if (isErr(cond)) return (v) => isErr(v) && v.e === cond.e;
+    if (typeof cond === 'boolean') return (v) => v === cond;
+    return () => false;
+  }
   /** records of a database range that satisfy a criteria range; returns {rows:[record row offsets], col} */
   function dbSelect(ctx, db, field, crit) {
     if (!(db instanceof Ref) || !(crit instanceof Ref)) return E.VALUE;
     const sh = db.sheet;
+    /* field names: as text, case aside; blank and error headers name nothing */
+    const name = (v) => (v == null || isErr(v) ? null : String(C.toStr(v)).toLowerCase());
     const headers = [];
-    for (let c = db.c1; c <= db.c2; c++) headers.push(C.toStr(C.cellValue(sh, db.r1, c)).toLowerCase());
+    for (let c = db.c1; c <= db.c2; c++) headers.push(name(C.cellValue(sh, db.r1, c)));
     let col = null;
     if (field !== MISSING && field !== undefined) {
       if (typeof field === 'number') { col = trunc(field) - 1; if (col < 0 || col >= headers.length) return E.VALUE; }
@@ -305,7 +351,7 @@
     /* criteria rows: OR across rows, AND across columns */
     const csh = crit.sheet;
     const cHead = [];
-    for (let c = crit.c1; c <= crit.c2; c++) cHead.push(C.toStr(C.cellValue(csh, crit.r1, c)).toLowerCase());
+    for (let c = crit.c1; c <= crit.c2; c++) cHead.push(C.cellValue(csh, crit.r1, c));
     const rules = [];
     for (let r = crit.r1 + 1; r <= crit.r2; r++) {
       const row = [];
@@ -313,20 +359,27 @@
         const cc = crit.c1 + k;
         const cell = csh.get(r, cc);
         const v = C.cellValue(csh, r, cc);
-        if (v == null || v === '') continue;
-        const ci = headers.indexOf(cHead[k]);
-        if (cell && cell.f != null && ci < 0) {
+        if (v == null) continue;   // an empty criterion: any value
+        /* a criterion under a blank or error heading, or an empty one under a heading that names no field */
+        const h = cHead[k];
+        if (h == null || isErr(h) || typeof h === 'boolean') return E.VALUE;
+        const ci = headers.indexOf(name(h));
+        if (ci < 0 && cell && cell.f != null && v !== '') {
           /* computed criterion: a formula written for the first record */
           row.push({ formula: cell, at: { r, c: cc } });
           continue;
         }
-        if (ci < 0) { row.push({ never: true }); continue; }
-        let pred;
-        if (typeof v === 'string' && !/^(<=|>=|<>|<|>|=)/.test(v)) pred = C.criteria(v + '*', ctx);
-        else pred = C.criteria(v, ctx);
-        row.push({ ci, pred });
+        if (ci < 0) { if (C.toStr(v) === '') return E.VALUE; row.push({ never: true }); continue; }
+        row.push({ ci, pred: dbCondition(v, ctx) });
       }
       rules.push(row);
+    }
+    /* a field name in a computed criterion stands for the record's value in that field, unless a defined name has it
+       (as Excel filters with column labels in criteria formulas; the criterion cell itself shows #NAME?) */
+    let fields = null;
+    if (rules.some((row) => row.some((t) => t.formula))) {
+      const at = ctx.wb.sheetIndex(csh);
+      fields = headers.map((h, i) => (h && /^[a-z_\\][\w.]*$/i.test(h) && !ctx.wb.findName(h, at) ? [h.toUpperCase(), i] : null)).filter(Boolean);
     }
     const out = [];
     for (let r = db.r1 + 1; r <= db.r2; r++) {
@@ -336,7 +389,9 @@
         if (t.formula) {
           let ast;
           try { ast = F.shift(F.parse(t.formula.f), r - (db.r1 + 1), 0); } catch (e) { return false; }
-          const v = C.scalarOut(C.ev(ast, C.ctx(ctx.wb, csh, t.at.r, t.at.c)), ctx);
+          const fx = C.ctx(ctx.wb, csh, t.at.r, t.at.c);
+          if (fields.length) fx.vars = { map: new Map(fields.map(([k, i]) => [k, new Ref(sh, r, db.c1 + i)])), parent: null };
+          const v = C.scalarOut(C.ev(ast, fx), ctx);
           return C.toBool(v) === true;
         }
         return t.pred(C.cellValue(sh, r, db.c1 + t.ci));
@@ -347,7 +402,8 @@
   }
   const dbFn = (name, f, needField) => def(name, 3, 3, 'rvr', (ctx, db, field, crit) => {
     if (isErr(field)) return field;
-    const s = dbSelect(ctx, db, field, crit);
+    let s;
+    try { s = dbSelect(ctx, db, field, crit); } catch (e) { if (e === dbFail) return E.VALUE; throw e; }
     if (isErr(s)) return s;
     if (needField !== false && s.col == null) return E.VALUE;
     const vals = s.rows.map((r) => (s.col == null ? null : C.cellValue(s.sh, r, s.db.c1 + s.col)));
@@ -361,7 +417,8 @@
   dbFn('DMAX', (v) => { const n = nm(v); return n.length ? Math.max(...n) : 0; });
   dbFn('DMIN', (v) => { const n = nm(v); return n.length ? Math.min(...n) : 0; });
   dbFn('DPRODUCT', (v) => { const n = nm(v); return n.length ? n.reduce((a, b) => a * b, 1) : 0; });
-  dbFn('DGET', (v) => (v.length === 0 ? E.VALUE : v.length > 1 ? E.NUM : v[0] == null ? 0 : v[0]));
+  /* DGET: the one value among the matching records, blank fields set aside: none is #VALUE!, two #NUM! (POI's DGet) */
+  dbFn('DGET', (v) => { const got = v.filter((x) => x != null); return got.length === 0 ? E.VALUE : got.length > 1 ? E.NUM : got[0]; });
   const dv = (pop, root) => (v) => { const n = nm(v); if (n.length < (pop ? 1 : 2)) return E.DIV0; const r = S.devsq(n) / (pop ? n.length : n.length - 1); return root ? Math.sqrt(r) : r; };
   dbFn('DSTDEV', dv(false, true)); dbFn('DSTDEVP', dv(true, true)); dbFn('DVAR', dv(false, false)); dbFn('DVARP', dv(true, false));
   C.dbSelect = dbSelect;
